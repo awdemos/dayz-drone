@@ -402,9 +402,22 @@ Rounds run continuously until stopped and rotate through:
 3. `tiny` micro quad delivery of `Pear` payload
 4. `heavy` hexacopter multi-waypoint survey
 
+## Interactive live fleet + 8-blade rider scene
+
+The showcase service (`dayz-drone-showcase.service`, `tools/showcase_server.py`) puts Frost on International Hotel's rooftop and mounts her onto the 8-rotor `Baba Yaga` class mother ship while 8 more drones from all other classes (`tiny`, `recon`, `heavy`) fly in a smooth circular formation around her (`fleet_orbit` mode). All four classes are airborne at once with rotor pod/blade visuals.
+
+- Drone rotor visuals and physics now tick at **20 Hz** (`0.05s` timer) for smoother blade spin and flight; client chase camera interpolates subject position and orbit parameters every frame for smooth motion.
+- Rotors and rider attachment belong to `ODDroneFlight` itself (`ride_drone` / `dismount_drone` bridge actions mount a human onto any drone class and carry them on the saddle position each tick). Human ride mode bypasses handheld controller gate while mounted and reverts rider to their rooftop start position on `dismount_drone` with no fall damage.
+- Bridge formation actions: `fleet_spawn` (`owner` = anchor plainId, `param` = tier, `value` = orbit radius, `y` = height offset above anchor, `yawRate` = initial orbit phase deg), `ride_drone` (`droneId`, `owner` = rider plainId, `value` = hover altitude Y, `yawRate` = yaw), `dismount_drone` (`owner` plainId or `droneId`, optional `param="land"`), and `camera_orbit` (`yawRate` = camera orbit angle offset, `value` = distance, `y` = camera height offset).
+- Browser page `http://localhost:8794` (or `http://192.168.2.5:8794` on LAN) provides:
+  - Live MJPEG video feed with clean framing (debug status panel and scene HUD hidden during chase camera view).
+  - Orbit angle, elevation/height, and distance/zoom sliders (`POST /api/camera` JSON `{"yaw": float, "height": float, "dist": float}`), quick angle preset buttons (`Hero angle`, `Side orbit`, `Other side`, `Reverse view`, `High aerial`, `Close rider`), and an `Auto-orbit slowly` checkbox.
+  - Full screenshot frame at `http://localhost:8794/snapshot.jpg` (link in page header opens the current full-resolution frame).
+  - Runner never overwrites `camera_orbit` after initial setup, so your chosen browser angle persists.
+
 ## Known limitations
 
-- Model reuse: the drone body uses a vanilla hard electronics case model (`electronicCase.p3d`) so the mod builds and runs without proprietary `.p3d` binaries. A custom quad model with rotors can be dropped into `config.cpp` by replacing `model` in `OD_Drone` (and retargeting `scope`/bounds). The controller uses the vanilla Wilga radio model and the kit uses `Protector_Case.p3d`.
+- Model reuse: the drone body uses the vanilla `Protector_Case.p3d` container model (which renders reliably as a world `House` prop; `Protector_Case.p3d` failed to render visually in live tests) plus `single_plank.p3d` propeller blades and `Protector_Case` rotor pods so the mod builds without custom `.p3d` binaries. A custom quad model with rotors can be dropped into `config.cpp` by replacing `model` in `OD_Drone` (and retargeting `scope`/bounds). The controller uses the vanilla Wilga radio model and the kit uses `Protector_Case.p3d`.
 - Visual rotors are not separate animated child entities yet (avoids extra replicated entities per drone at scale).
 - Bridge `goto` accepts `x`, `y`, `z` explicitly; batch multiple waypoint segments by sending `goto` on each waypoint arrival.
 - Payload drop spawns a fresh item of `param` class on the ground rather than detaching a physical backpack object; use standard consumable/gear class names (`Pear`, `BandageDressing`, etc.).

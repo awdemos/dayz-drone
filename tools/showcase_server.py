@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Live web viewer and continuous LLM AI drone showcase runner for DayZ Open Drone."""
+"""Live web viewer, browser camera orbit controls, and full-fleet drone scene for DayZ Open Drone."""
 
 from __future__ import annotations
 
@@ -21,80 +21,135 @@ PUPPET_DIR = PROFILE_DIR / "DayZAIPuppet"
 CMD_PATH = DRONE_DIR / "drone_cmd.json"
 STATE_PATH = DRONE_DIR / "drone_state.json"
 GOAL_PATH = PUPPET_DIR / "agent_goal.json"
-AUDIT_PATH = PUPPET_DIR / "live_runtime.jsonl"
+HOLD_FLAG_PATH = PUPPET_DIR / "drone_mount_hold.flag"
 FROST_STATUS_URL = os.environ.get("FROST_STATUS_URL", "http://127.0.0.1:8765/status")
 FROST_PLAIN_ID = os.environ.get("FROST_PLAIN_ID", "76561198083401731")
 DISPLAY = os.environ.get("DRONE_SHOWCASE_DISPLAY", ":99")
 XDOTOOL = os.environ.get("XDOTOOL", "/var/home/a/.linuxbrew/bin/xdotool")
 PORT = int(os.environ.get("DRONE_SHOWCASE_PORT", "8794"))
 HOST = os.environ.get("DRONE_SHOWCASE_HOST", "0.0.0.0")
-WATCH_AI_TAG = "ai:Frost"
+STREAM_WIDTH = os.environ.get("DRONE_SHOWCASE_STREAM_WIDTH", "1280")
+HOTEL_SPOT = (6562.0, 2325.0)
+BASE_VIEW_YAW = float(os.environ.get("DRONE_SHOWCASE_VIEW_YAW", "162.0"))
+MOTHER_YAW = float(os.environ.get("DRONE_SHOWCASE_RIDE_YAW", "182.0"))
 
 HTML = """<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DayZ AI Drone Live Showcase</title>
+<title>DayZ Full Drone Fleet + 8-Blade Rider</title>
 <style>
-  body { margin:0; background:#0f131a; color:#e8eef6; font-family:system-ui,sans-serif; }
-  header { padding:12px 18px; background:#171e2b; display:flex; flex-wrap:wrap; gap:14px; align-items:center; }
-  header h1 { font-size:18px; margin:0; color:#7ee787; }
-  .badge { padding:3px 9px; border-radius:5px; background:#243049; font-size:13px; }
-  main { display:grid; grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr); gap:14px; padding:14px; }
-  @media (max-width: 980px) { main { grid-template-columns: 1fr; } }
-  .panel { background:#171e2b; border:1px solid #28344a; border-radius:8px; padding:12px; margin-bottom:12px; }
-  img.feed { width:100%; border-radius:8px; background:#000; border:1px solid #28344a; display:block; }
-  .drone { border-left:4px solid #7ee787; background:#101621; padding:8px 10px; margin:8px 0; border-radius:5px; font-size:13px; }
-  .muted { color:#9aa7b8; font-size:12px; }
-  code { color:#a5d6ff; }
-  ul { margin:6px 0 0 16px; padding:0; }
-  li { margin:4px 0; font-size:12px; }
-  .small { font-size:12px; line-height:1.45; }
+body{margin:0;background:#0f131a;color:#e8eef6;font-family:system-ui,sans-serif}
+header{padding:12px 18px;background:#171e2b;display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+header h1{font-size:18px;margin:0;color:#7ee787}
+.badge{padding:3px 9px;border-radius:5px;background:#243049;font-size:13px}
+main{display:grid;grid-template-columns:minmax(0,2fr) minmax(310px,1fr);gap:14px;padding:14px}
+@media(max-width:980px){main{grid-template-columns:1fr}}
+.panel{background:#171e2b;border:1px solid #28344a;border-radius:8px;padding:12px;margin-bottom:12px}
+img.feed{width:100%;border-radius:8px;background:#000;border:1px solid #28344a;display:block}
+.drone{border-left:4px solid #7ee787;background:#101621;padding:8px 10px;margin:8px 0;border-radius:5px;font-size:13px}
+.muted{color:#9aa7b8;font-size:12px}
+code{color:#a5d6ff}
+ul{margin:6px 0 0 16px;padding:0}
+li{margin:4px 0;font-size:12px}
+.small{font-size:12px;line-height:1.45}
+label{display:block;font-size:13px;margin:10px 0 4px}
+input[type=range]{width:100%}
+button{background:#24324a;color:#e8eef6;border:1px solid #3b4d6d;border-radius:6px;padding:6px 10px;margin:4px 4px 0 0;cursor:pointer}
+button:hover{background:#314568}
+a.btn{color:#7ee787;font-weight:bold;text-decoration:none;border:1px solid #2f5d40;padding:6px 10px;border-radius:6px}
 </style>
 </head>
 <body>
 <header>
-  <h1>DayZ AI Drone Live Showcase</h1>
-  <span class="badge" id="round">connecting...</span>
-  <span class="badge" id="frostmode">-</span>
-  <span class="badge">Left: live game feed (drone FPV camera when flying)</span>
+<h1>DayZ Full Fleet + 8-Blade Rider (International Hotel)</h1>
+<span class="badge" id="round">connecting...</span>
+<a class="btn" href="/snapshot.jpg" target="_blank">Open full screenshot</a>
 </header>
 <main>
-  <section>
-    <img class="feed" src="/stream.mjpg" alt="Live DayZ feed">
-    <div class="panel small" id="mission" style="margin-top:12px"></div>
-    <div class="panel" id="drones"></div>
-  </section>
-  <aside>
-    <div class="panel small" id="llm"></div>
-    <div class="panel"><b style="font-size:13px">AI drone decisions</b><ul id="events"></ul></div>
-    <div class="panel"><b style="font-size:13px">Server drone log</b><ul id="logs"></ul></div>
-  </aside>
+<section>
+<img class="feed" src="/stream.mjpg" alt="Live DayZ feed">
+<div class="panel" style="margin-top:12px">
+<b>Camera angle controls (drag sliders; scene updates smoothly)</b>
+<label>Orbit angle: <span id="yawv">0</span> deg</label>
+<input type="range" id="yaw" min="-180" max="180" step="1" value="0">
+<label>Elevation / camera height offset: <span id="hv">4</span> m</label>
+<input type="range" id="h" min="-3" max="20" step="0.5" value="4">
+<label>Distance / zoom: <span id="dv">26</span> m</label>
+<input type="range" id="d" min="6" max="48" step="0.5" value="26">
+<div>
+<button onclick="preset(0,3,24)">Hero angle</button>
+<button onclick="preset(45,4,25)">Side orbit</button>
+<button onclick="preset(-55,2,20)">Other side</button>
+<button onclick="preset(180,6,28)">Reverse view</button>
+<button onclick="preset(15,18,30)">High aerial</button>
+<button onclick="preset(0,1.5,11)">Close rider</button>
+<label style="display:inline-block;margin-left:10px">
+<input type="checkbox" id="autoorbit"> Auto-orbit slowly
+</label>
+</div>
+</div>
+<div class="panel" id="drones"></div>
+</section>
+<aside>
+<div class="panel small" id="llm"></div>
+<div class="panel"><b style="font-size:13px">Scene events</b><ul id="events"></ul></div>
+<div class="panel"><b style="font-size:13px">Server log</b><ul id="logs"></ul></div>
+</aside>
 </main>
 <script>
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const yawEl = document.getElementById('yaw'), hEl = document.getElementById('h'), dEl = document.getElementById('d');
+let timer = null;
+function sendCam() {
+  document.getElementById('yawv').textContent = yawEl.value;
+  document.getElementById('hv').textContent = hEl.value;
+  document.getElementById('dv').textContent = dEl.value;
+  clearTimeout(timer);
+  timer = setTimeout(() => {
+    fetch('/api/camera', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({yaw: parseFloat(yawEl.value), height: parseFloat(hEl.value), dist: parseFloat(dEl.value)})
+    }).catch(() => {});
+  }, 60);
+}
+yawEl.addEventListener('input', sendCam);
+hEl.addEventListener('input', sendCam);
+dEl.addEventListener('input', sendCam);
+function preset(y, h, d) {
+  yawEl.value = y; hEl.value = h; dEl.value = d;
+  sendCam();
+}
+setInterval(() => {
+  if (!document.getElementById('autoorbit').checked) return;
+  let y = parseFloat(yawEl.value) + 2.5;
+  if (y > 180) y -= 360;
+  yawEl.value = y.toFixed(0);
+  document.getElementById('yawv').textContent = yawEl.value;
+  fetch('/api/camera', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({yaw: parseFloat(yawEl.value), height: parseFloat(hEl.value), dist: parseFloat(dEl.value)})
+  }).catch(() => {});
+}, 400);
 async function poll() {
   try {
     const r = await fetch('/api/status');
     const d = await r.json();
-    document.getElementById('round').textContent = `Round ${d.round} - ${d.phase}`;
-    document.getElementById('frostmode').textContent = `Frost: ${d.frost.mode || '-'}`;
+    document.getElementById('round').textContent = `${d.phase}`;
     document.getElementById('mission').innerHTML =
-      `<b>Current goal:</b> ${esc(d.goal)}<br><span class="muted">Style: ${esc(d.style)} | Tier: ${esc(d.tier)} | Spectated drone: ${esc(d.spectatorId || '-')}</span>`;
-    const dronesHtml = d.drones.length ? d.drones.map(x =>
-      `<div class="drone"><b>${esc(x.id)}</b> (${esc(x.tier)}) pilot=<code>${esc(x.pilot || 'unclaimed')}</code><br>
-       mode=<b>${esc(x.mode)}</b> | agl=${esc(x.agl)}m | pos=(${esc(x.x)}, ${esc(x.z)})<br>
-       cam=<b>${esc(x.cam)}</b> | mortars=${esc(x.mortars)} | drone batt=${esc(x.batt)}%<br>
-       <span class="muted">${esc(x.result)}</span></div>`
-    ).join('') : '<div class="muted">No drones on field right now</div>';
-    document.getElementById('drones').innerHTML = `<b>Drones (${d.drones.length})</b>` + dronesHtml;
+      `<b>Scene:</b> ${esc(d.goal)}<br><span class="muted">${esc(d.style)} | Center mount: ${esc(d.spectatorId || '-')}</span>`;
+    const list = d.drones.map(x =>
+      `<div class="drone"><b>${esc(x.id)}</b> (${esc(x.tier)}) pilot=${esc(x.pilot || 'unclaimed')}<br>
+       mode=${esc(x.mode)} | agl=${esc(x.agl)}m | cam=${esc(x.cam)}<br>
+       <span class="muted">${esc(x.result)}</span></div>`).join('');
+    document.getElementById('drones').innerHTML = `<b>Flying drones (${d.drones.length})</b>` + (list || '<div class="muted">spawning...</div>');
     document.getElementById('llm').innerHTML =
-      `<b>Frost LLM last action:</b> <code>${esc(JSON.stringify(d.frost.llm))}</code><br>` +
-      `<span class="muted">Position: ${esc(d.frost.pos)} | Last bridge result:</span><br><code>${esc(d.lastBridgeResult)}</code>`;
-    document.getElementById('events').innerHTML = d.events.slice(-14).reverse().map(e =>
-      `<li><span class="muted">${esc(e.time)}</span> <code>${esc(e.text)}</code></li>`).join('');
-    document.getElementById('logs').innerHTML = d.logs.slice(-12).reverse().map(l =>
+      `<b>Frost pos:</b> ${esc(d.frost.pos)}<br><span class="muted">Last bridge result:</span><br><code>${esc(d.lastBridgeResult)}</code>`;
+    document.getElementById('events').innerHTML = d.events.slice(-12).reverse().map(e =>
+      `<li><span class="muted">${esc(e.time)}</span> ${esc(e.text)}</li>`).join('');
+    document.getElementById('logs').innerHTML = d.logs.slice(-10).reverse().map(l =>
       `<li class="muted">${esc(l)}</li>`).join('');
   } catch (e) {}
 }
@@ -118,17 +173,17 @@ class FrameGrabber:
                 [
                     "/usr/bin/magick",
                     "-size",
-                    "960x540",
+                    "1280x720",
                     "xc:#121822",
                     "-fill",
                     "#9aa7b8",
                     "-pointsize",
-                    "24",
+                    "26",
                     "-gravity",
                     "center",
                     "-annotate",
                     "0",
-                    "Starting DayZ window capture...",
+                    "Waiting for DayZ game window capture...",
                     "jpg:-",
                 ],
                 capture_output=True,
@@ -151,14 +206,24 @@ class FrameGrabber:
                 .decode()
                 .split()
             )
-            if not out:
-                return None
-            wid = out[-1]
-            geo = subprocess.check_output(
-                [XDOTOOL, "getwindowgeometry", "--shell", wid], env=env, timeout=5
-            ).decode()
-            vals = dict(line.split("=", 1) for line in geo.splitlines() if "=" in line)
-            return int(vals["X"]), int(vals["Y"]), int(vals["WIDTH"]), int(vals["HEIGHT"])
+            best: tuple[int, int, int, int] | None = None
+            best_area = 0
+            for wid in out:
+                try:
+                    geo = subprocess.check_output(
+                        [XDOTOOL, "getwindowgeometry", "--shell", wid], env=env, timeout=5
+                    ).decode()
+                    vals = dict(line.split("=", 1) for line in geo.splitlines() if "=" in line)
+                    w, h = int(vals["WIDTH"]), int(vals["HEIGHT"])
+                    if w < 800 or h < 450:
+                        continue
+                    area = w * h
+                    if area > best_area:
+                        best_area = area
+                        best = (int(vals["X"]), int(vals["Y"]), w, h)
+                except Exception:
+                    continue
+            return best
         except Exception:
             return None
 
@@ -184,9 +249,9 @@ class FrameGrabber:
                 "-i",
                 f"{DISPLAY}+{x}+{y}",
                 "-vf",
-                "scale=960:-2",
+                f"scale={STREAM_WIDTH}:-2",
                 "-q:v",
-                "5",
+                "4",
                 "-c:v",
                 "mjpeg",
                 "-f",
@@ -195,7 +260,7 @@ class FrameGrabber:
             ]
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, bufsize=0)
             buf = bytearray()
-            last_geo_check = time.time()
+            last_check = time.time()
             try:
                 while not self._stop.is_set():
                     chunk = proc.stdout.read(65536) if proc.stdout else b""
@@ -218,8 +283,8 @@ class FrameGrabber:
                         with self.cond:
                             self.frame = jpg
                             self.cond.notify_all()
-                    if time.time() - last_geo_check > 15.0:
-                        last_geo_check = time.time()
+                    if time.time() - last_check > 15.0:
+                        last_check = time.time()
                         new_geo = self._find_geometry()
                         if new_geo and (abs(new_geo[2] - w) > 2 or abs(new_geo[3] - h) > 2):
                             break
@@ -232,14 +297,11 @@ class FrameGrabber:
 class DroneBridgeIO:
     def __init__(self) -> None:
         self.lock = threading.Lock()
-        self.seq = self._initial_seq()
-
-    def _initial_seq(self) -> int:
+        self.seq = 0
         try:
-            s = int(json.loads(CMD_PATH.read_text()).get("seq", 0))
+            self.seq = min(int(json.loads(CMD_PATH.read_text()).get("seq", 0)), 2_000_000_000)
         except Exception:
-            s = 0
-        return min(s, 2_000_000_000)
+            self.seq = 0
 
     def read_state(self) -> dict[str, Any]:
         try:
@@ -275,8 +337,7 @@ class DroneBridgeIO:
         if wait_s > 0:
             deadline = time.time() + wait_s
             while time.time() < deadline:
-                st = self.read_state()
-                if int(st.get("bridgeSeq", 0)) >= seq:
+                if int(self.read_state().get("bridgeSeq", 0)) >= seq:
                     break
                 time.sleep(0.2)
         return seq
@@ -313,19 +374,18 @@ def list_drones(st: dict[str, Any]) -> list[dict[str, Any]]:
                 "pilot": str(g("pilots", i, "")),
                 "tier": str(g("classes", i, "recon")),
                 "mode": str(g("modes", i, "")),
-                "x": round(float(g("x", i, 0.0)), 1),
-                "z": round(float(g("z", i, 0.0)), 1),
+                "x": float(g("x", i, 0.0)),
+                "z": float(g("z", i, 0.0)),
                 "agl": round(float(g("altAgl", i, 0.0)), 1),
                 "cam": str(g("camModes", i, "day")),
                 "mortars": f"{g('mortars', i, 0)}/{g('mortarMax', i, 0)}",
-                "batt": round(float(g("battery", i, 0.0)), 1),
                 "result": str(g("lastResult", i, "")),
             }
         )
     return out
 
 
-def latest_server_log_lines(limit: int = 12) -> list[str]:
+def latest_server_log_lines(limit: int = 10) -> list[str]:
     try:
         logs = sorted(PROFILE_DIR.glob("script_*.log"), key=lambda p: p.stat().st_mtime)
         if not logs:
@@ -340,40 +400,15 @@ def latest_server_log_lines(limit: int = 12) -> list[str]:
         return []
 
 
-ROUND_STYLES = [
-    (
-        "recon",
-        "scout_thermal",
-        "Scout + thermal camera",
-        "1) claim (op claim). 2) Fly away with op goto heading_bearing {b1} and distance 65. "
-        "3) Switch camera to thermal (op camera mode thermal). 4) Fly a second short waypoint with "
-        "op move forward 0.8 duration 4. 5) Land (op land).",
-    ),
-    (
-        "babayaga",
-        "mortar_strike",
-        "Baba Yaga mortar drop + night cam",
-        "1) claim (op claim). 2) Fly far from yourself first: op goto heading_bearing {b1} distance 65. "
-        "3) Only after that goto (so drone is 50m+ from you), drop ONE mortar with op mortar. "
-        "4) Switch camera to night (op camera mode night), then back to day (op camera mode day). "
-        "5) Land (op land). Never drop a mortar near your own position.",
-    ),
-    (
-        "tiny",
-        "micro_delivery",
-        "Tiny micro quad delivery + day FPV",
-        "1) claim (op claim). 2) Fly forward with op move forward 0.8 duration 4. "
-        "3) Fly to a waypoint with op goto heading_bearing {b2} distance 45. "
-        "4) Deliver a food parcel with op payload and item Pear. 5) Land (op land).",
-    ),
-    (
-        "heavy",
-        "heavy_survey",
-        "Heavy hexacopter survey",
-        "1) claim (op claim). 2) Fly to waypoint op goto heading_bearing {b1} distance 70. "
-        "3) Switch camera to night (op camera mode night) then fly op move forward 0.8 duration 4. "
-        "4) Switch camera back to day (op camera mode day). 5) Land (op land).",
-    ),
+FLEET_PLAN = [
+    ("tiny", 6.5, 1.5),
+    ("tiny", 7.5, 3.5),
+    ("recon", 9.5, 2.0),
+    ("recon", 10.5, 4.5),
+    ("recon", 11.0, 7.0),
+    ("heavy", 13.5, 3.0),
+    ("heavy", 14.5, 6.0),
+    ("heavy", 15.0, 9.0),
 ]
 
 
@@ -383,18 +418,16 @@ class ShowcaseRunner:
         self.io = DroneBridgeIO()
         self.state_lock = threading.Lock()
         self.info: dict[str, Any] = {
-            "round": 0,
+            "round": 1,
             "phase": "starting up",
-            "style": "",
-            "tier": "",
+            "style": "All drone classes in formation around 8-blade rider",
+            "tier": "fleet",
             "spectatorId": "",
             "goal": "",
         }
         self.events: list[dict[str, str]] = []
-        self.audit_offset = AUDIT_PATH.stat().st_size if AUDIT_PATH.exists() else 0
         self.orig_goal = GOAL_PATH.read_text() if GOAL_PATH.exists() else "{}"
-        self.managed_ids: list[str] = []
-        self._recovered = False
+        self.mother_id = ""
 
     def _set_info(self, **kw: Any) -> None:
         with self.state_lock:
@@ -402,220 +435,211 @@ class ShowcaseRunner:
 
     def _event(self, text: str) -> None:
         with self.state_lock:
-            self.events.append({"time": time.strftime("%H:%M:%S"), "text": text[:180]})
+            self.events.append({"time": time.strftime("%H:%M:%S"), "text": text[:200]})
             self.events = self.events[-80:]
 
-    def _read_new_audit(self) -> None:
-        try:
-            if not AUDIT_PATH.exists() or AUDIT_PATH.stat().st_size < self.audit_offset:
-                self.audit_offset = 0
-            if AUDIT_PATH.stat().st_size > self.audit_offset:
-                with open(AUDIT_PATH, encoding="utf-8") as fh:
-                    fh.seek(self.audit_offset)
-                    chunk = fh.read()
-                self.audit_offset = AUDIT_PATH.stat().st_size
-                for line in chunk.splitlines():
-                    if '"action": "drone"' not in line or '"source": "llm"' not in line:
-                        continue
-                    try:
-                        rec = json.loads(line)
-                    except Exception:
-                        continue
-                    act = rec.get("action") or {}
-                    if isinstance(act, dict) and act.get("action") == "drone":
-                        params = {
-                            k: v
-                            for k, v in (act.get("params") or {}).items()
-                            if not k.startswith("_")
-                        }
-                        self._event("LLM -> " + json.dumps(params, separators=(",", ":")))
-        except OSError:
-            pass
+    def set_camera(self, yaw: float, height: float, dist: float) -> None:
+        yaw_c = max(-180.0, min(180.0, yaw))
+        h_c = max(-5.0, min(22.0, height))
+        d_c = max(5.0, min(50.0, dist))
+        self.io.send("camera_orbit", wait_s=0.0, yawRate=yaw_c, y=h_c, value=d_c)
 
     def public_status(self) -> dict[str, Any]:
         st = self.io.read_state()
-        fs = get_frost_status()
         gs = get_frost_state_file()
-        goal_txt = ""
         with self.state_lock:
-            goal_txt = self.info.get("goal", "")
             info = dict(self.info)
             events = list(self.events)
         return {
             **info,
-            "goal": goal_txt,
             "drones": list_drones(st),
             "lastBridgeResult": st.get("lastBridgeResult", ""),
-            "frost": {
-                "mode": fs.get("mode", ""),
-                "llm": fs.get("last_llm_action", {}),
-                "pos": gs.get("position") or fs.get("position"),
-            },
+            "frost": {"pos": gs.get("position")},
             "events": events,
-            "logs": latest_server_log_lines(14),
+            "logs": latest_server_log_lines(10),
         }
-
-    def _write_mission_goal(self, tier: str, label: str, body: str) -> None:
-        goal = f"{label}: claim and fly your AI drone, then land it."
-        prompt = (
-            f"You are piloting an AI-tagged drone named {WATCH_AI_TAG}. A parked {tier} drone is physically on the ground near you "
-            f"(see state.drone.parked_nearby). {body} "
-            "Use action 'drone' for every mission step. Track your drone in state.drone.mine and read its mode, agl, pos, cam and result. "
-            "Never call claim if state.drone.mine is already non-empty. Do not choose human walking move or look while you are operating your drone."
-        )
-        GOAL_PATH.write_text(json.dumps({"goal": goal, "prompt": prompt}), encoding="utf-8")
-        self._set_info(goal=goal)
-
-    def _cleanup_old_drones(self, keep_id: str) -> None:
-        st = self.io.read_state()
-        ids = st.get("ids") or []
-        for did in ids:
-            if did and did != keep_id:
-                self.io.send("despawn", wait_s=5.0, drone_id=did)
-        self.managed_ids = [keep_id]
-
-    def _spawn_parked_ahead(self, tier: str) -> tuple[str, list[float]]:
-        gs = get_frost_state_file()
-        pos = gs.get("position") or [10650.0, 6.0, 2420.0]
-        direc = gs.get("direction") or [0.0, 0.0, 1.0]
-        dx, dz = float(direc[0]), float(direc[2])
-        norm = math.hypot(dx, dz) or 1.0
-        sx = round(float(pos[0]) + dx / norm * 7.0, 2)
-        sz = round(float(pos[2]) + dz / norm * 7.0, 2)
-        self.io.send("spawn_drone", param=tier, x=sx, z=sz)
-        time.sleep(2.5)
-        st = self.io.read_state()
-        best_id = ""
-        best_d = 25.0
-        for d in list_drones(st):
-            if not d["pilot"]:
-                dist = math.hypot(d["x"] - sx, d["z"] - sz)
-                if dist < best_d:
-                    best_d = dist
-                    best_id = d["id"]
-        return best_id, [sx, sz]
 
     def _wait_for_ready(self) -> None:
         self._set_info(phase="waiting for Frost client to connect")
         while not self.stop_event.is_set():
             fs = get_frost_status()
-            st = self.io.read_state()
             try:
                 fresh = STATE_PATH.exists() and (time.time() - STATE_PATH.stat().st_mtime) < 4.0
             except OSError:
                 fresh = False
-            if fs.get("connected") and fresh and st.get("moveTicks", 0) > 0:
-                time.sleep(5.0)
+            if fs.get("connected") and fresh:
+                self.stop_event.wait(4.0)
                 return
-            self.stop_event.wait(5.0)
+            self.stop_event.wait(4.0)
+
+    def _cleanup_all_drones(self) -> None:
+        self.io.send("despawn_mount", wait_s=4.0, drone_id="all")
+        st = self.io.read_state()
+        ids = st.get("ids") or []
+        for did in ids:
+            if did:
+                self.io.send("despawn", wait_s=4.0, drone_id=did)
+
+    def _hotel_list(self) -> list[dict[str, Any]]:
+        try:
+            data = json.loads((DRONE_DIR / "hotels.json").read_text())
+            out = []
+            for i, cls in enumerate(data.get("classes") or []):
+                out.append(
+                    {
+                        "cls": cls,
+                        "x": data["xs"][i],
+                        "y": data["ys"][i],
+                        "z": data["zs"][i],
+                    }
+                )
+            return out
+        except Exception:
+            return []
 
     def run(self) -> None:
-        self._wait_for_ready()
-        self.io.send("set_spectator", owner=FROST_PLAIN_ID, param="auto")
-        idx = 0
+        flag_path = HOLD_FLAG_PATH
         try:
-            while not self.stop_event.is_set():
-                self._wait_for_ready()
-                tier, style, label, steps_tmpl = ROUND_STYLES[idx % len(ROUND_STYLES)]
-                b1 = (60 + idx * 73) % 360
-                b2 = (b1 + 95) % 360
-                steps = steps_tmpl.format(b1=b1, b2=b2)
-
-                self._set_info(
-                    phase="spawning drone", tier=tier, style=f"{style} ({label})", round=idx + 1
+            self._wait_for_ready()
+            self._set_info(phase="setting up International Hotel fleet scene")
+            self.io.send("set_spectator", wait_s=4.0, owner="")
+            self.io.send("set_chase_cam", wait_s=4.0, owner=FROST_PLAIN_ID, param="off")
+            self.io.send("dismount_drone", wait_s=4.0, owner=FROST_PLAIN_ID)
+            self._cleanup_all_drones()
+            self.io.send("clear_sky", wait_s=5.0, value=15.5)
+            self.io.send(
+                "list_hotels",
+                wait_s=8.0,
+                x=HOTEL_SPOT[0],
+                z=HOTEL_SPOT[1],
+                value=600.0,
+            )
+            time.sleep(2.0)
+            hotels = self._hotel_list()
+            chosen_h = (
+                min(
+                    hotels,
+                    key=lambda h: math.hypot(h["x"] - HOTEL_SPOT[0], h["z"] - HOTEL_SPOT[1]),
                 )
-                new_id, spawn_xy = self._spawn_parked_ahead(tier)
-                if not new_id:
-                    self._event("spawn_drone failed; retrying in 5s")
-                    self.stop_event.wait(5.0)
-                    continue
+                if hotels
+                else {"cls": "Land_Hotel", "x": HOTEL_SPOT[0], "z": HOTEL_SPOT[1]}
+            )
+            self._event(
+                f"International Hotel: {chosen_h['cls']} at ({chosen_h['x']:.0f}, {chosen_h['z']:.0f})"
+            )
 
+            self.io.send(
+                "teleport_roof",
+                wait_s=10.0,
+                owner=FROST_PLAIN_ID,
+                param=chosen_h["cls"],
+                x=chosen_h["x"],
+                z=chosen_h["z"],
+                value=120.0,
+                yawRate=MOTHER_YAW,
+            )
+            self.stop_event.wait(6.0)
+            gs = get_frost_state_file()
+            fp = gs.get("position") or [HOTEL_SPOT[0], 45.9, HOTEL_SPOT[1]]
+            flag_path.write_text("ride", encoding="utf-8")
+            self.io.send("hold_player", wait_s=4.0, owner=FROST_PLAIN_ID, param="off")
+
+            # Spawn 8-blade mother ship (Baba Yaga class with 8 rotor assemblies) right in front of Frost on roof
+            yaw_rad = math.radians(MOTHER_YAW)
+            mx = round(float(fp[0]) + math.sin(yaw_rad) * 3.5, 2)
+            mz = round(float(fp[2]) + math.cos(yaw_rad) * 3.5, 2)
+            my = round(float(fp[1]) + 0.5, 2)
+            self.io.send("spawn_drone", wait_s=6.0, param="babayaga", x=mx, z=mz, y=my)
+            time.sleep(2.5)
+            st = self.io.read_state()
+            for d in list_drones(st):
+                if not d["pilot"] and math.hypot(d["x"] - mx, d["z"] - mz) < 12.0:
+                    self.mother_id = d["id"]
+                    break
+            self._event(f"8-blade mother ship spawned: {self.mother_id}")
+
+            hover_y = round(float(fp[1]) + 6.5, 2)
+            self.io.send(
+                "ride_drone",
+                wait_s=5.0,
+                owner=FROST_PLAIN_ID,
+                drone_id=self.mother_id,
+                value=hover_y,
+                yawRate=MOTHER_YAW,
+            )
+
+            # Spawn all other drone classes flying in formation around the mother ship and rider
+            for idx, (tier, rad, h_off) in enumerate(FLEET_PLAN):
+                if self.stop_event.is_set():
+                    return
+                phase = idx * 45.0
                 self.io.send(
-                    "set_spectator",
-                    wait_s=5.0,
+                    "fleet_spawn",
+                    wait_s=4.0,
                     owner=FROST_PLAIN_ID,
-                    drone_id=new_id,
-                    param="auto",
+                    param=tier,
+                    value=rad,
+                    y=h_off,
+                    yawRate=phase,
                 )
-                self._cleanup_old_drones(new_id)
-                self._write_mission_goal(tier, label, steps)
-                self._set_info(
-                    phase="AI flying (watch live feed)",
-                    spectatorId=new_id,
-                )
-                self._event(f"Round {idx + 1} started: {tier} parked at {spawn_xy} ({style})")
+            self._event(
+                "Spawned formation of tiny, recon, and heavy drones around the 8-blade Baba Yaga"
+            )
 
-                round_t0 = time.time()
-                ever_airborne = False
-                ever_moved = False
-                landed_at = 0.0
-                while not self.stop_event.is_set() and time.time() - round_t0 < 115.0:
-                    self._read_new_audit()
-                    st = self.io.read_state()
-                    rows = [d for d in list_drones(st) if d["id"] == new_id]
-                    now = time.time() - round_t0
-                    if rows:
-                        r = rows[0]
-                        if r["pilot"] == WATCH_AI_TAG and r["agl"] > 4.0:
-                            ever_airborne = True
-                        if math.hypot(r["x"] - spawn_xy[0], r["z"] - spawn_xy[1]) > 15.0:
-                            ever_moved = True
-                        if ever_airborne and r["mode"] == "landed":
-                            if landed_at == 0.0:
-                                landed_at = now
-                                self._event(f"Drone {new_id} landed safely at {now:.0f}s")
-                        elif r["mode"] != "landed":
-                            landed_at = 0.0
-                        if landed_at and now - landed_at > 8.0:
-                            break
+            self.io.send(
+                "set_chase_cam",
+                wait_s=5.0,
+                owner=FROST_PLAIN_ID,
+                drone_id=self.mother_id,
+                param="on",
+                yawRate=BASE_VIEW_YAW,
+            )
+            self.set_camera(0.0, 4.5, 26.0)
+            goal = (
+                "Full fleet of all drone classes flying around Frost riding the 8-blade Baba Yaga "
+                "over International Hotel. Use browser sliders to adjust angle, height, and zoom."
+            )
+            GOAL_PATH.write_text(
+                json.dumps(
+                    {
+                        "goal": goal,
+                        "prompt": "Stay seated on the drone; fleet flies under scene formation autopilot.",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            self._set_info(
+                phase="flying full fleet + 8-blade rider (screenshot ready)",
+                style=f"All classes flying over {chosen_h['cls']}",
+                spectatorId=self.mother_id,
+                goal=goal,
+            )
 
-                    if not rows and now > 20.0:
-                        # Drone may have been despawned or deleted
-                        break
-
-                    # Recovery if AI never claimed (e.g. walked too far away): respawn near Frost once
-                    if (
-                        now > 40.0
-                        and rows
-                        and not ever_airborne
-                        and rows[0]["pilot"] == ""
-                        and not getattr(self, "_recovered", False)
-                    ):
-                        self._recovered = True
-                        self._event("Drone still unclaimed at 40s; respawning closer to Frost")
-                        if new_id:
-                            self.io.send("despawn", wait_s=4.0, drone_id=new_id)
-                        new_id2, spawn_xy2 = self._spawn_parked_ahead(tier)
-                        if new_id2:
-                            new_id = new_id2
-                            self.managed_ids = [new_id]
-                            self.io.send(
-                                "set_spectator",
-                                wait_s=4.0,
-                                owner=FROST_PLAIN_ID,
-                                drone_id=new_id,
-                                param="auto",
-                            )
-                            self._set_info(spectatorId=new_id)
-                    self.stop_event.wait(2.0)
-
-                self._recovered = False
-                self._set_info(phase="between rounds", round=idx + 1)
-                self.io.send("set_spectator", wait_s=4.0, owner=FROST_PLAIN_ID, param="auto")
-                self._event(
-                    f"Round {idx + 1} finished (airborne={ever_airborne}, moved={ever_moved})"
-                )
-                idx += 1
-                self.stop_event.wait(3.0)
+            # Maintain scene without touching camera_orbit (preserves user's browser angle settings)
+            while not self.stop_event.is_set():
+                self.stop_event.wait(5.0)
+                if not get_frost_status().get("connected"):
+                    continue
+                if not flag_path.exists():
+                    flag_path.write_text("ride", encoding="utf-8")
+                st_now = self.io.read_state()
+                drones_now = list_drones(st_now)
+                mom = next((d for d in drones_now if d["id"] == self.mother_id), None)
+                if mom is None or mom["mode"] in ("land", "landed"):
+                    self.io.send(
+                        "ride_drone",
+                        wait_s=4.0,
+                        owner=FROST_PLAIN_ID,
+                        drone_id=self.mother_id,
+                        value=hover_y,
+                        yawRate=MOTHER_YAW,
+                    )
         finally:
             try:
+                flag_path.unlink(missing_ok=True)
+                self.io.send("set_chase_cam", wait_s=3.0, owner=FROST_PLAIN_ID, param="off")
+                self.io.send("dismount_drone", wait_s=3.0, owner=FROST_PLAIN_ID)
                 GOAL_PATH.write_text(self.orig_goal, encoding="utf-8")
-            except OSError:
-                pass
-            try:
-                self.io.send("set_spectator", wait_s=3.0, owner="")
-                for did in self.managed_ids:
-                    self.io.send("despawn", wait_s=3.0, drone_id=did)
             except Exception:
                 pass
 
@@ -627,6 +651,33 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args: Any) -> None:
         return
 
+    def _send_json(self, obj: Any) -> None:
+        body = json.dumps(obj).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self) -> None:
+        if self.path == "/api/camera":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                raw = self.rfile.read(length) if length > 0 else b"{}"
+                data = json.loads(raw.decode())
+                self.runner.set_camera(
+                    float(data.get("yaw", 0.0)),
+                    float(data.get("height", 4.0)),
+                    float(data.get("dist", 26.0)),
+                )
+                self._send_json({"ok": True})
+            except Exception:
+                self._send_json({"ok": False})
+            return
+        self.send_response(404)
+        self.end_headers()
+
     def do_GET(self) -> None:
         if self.path in ("/", "/index.html"):
             body = HTML.encode()
@@ -636,14 +687,18 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        if self.path == "/api/status":
-            body = json.dumps(self.runner.public_status()).encode()
+        if self.path.startswith("/snapshot.jpg"):
+            with self.grabber.cond:
+                jpg = self.grabber.frame
             self.send_response(200)
-            self.send_header("Content-Type", "application/json")
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Disposition", 'inline; filename="dayz-fleet-rider.jpg"')
+            self.send_header("Content-Length", str(len(jpg)))
             self.end_headers()
-            self.wfile.write(body)
+            self.wfile.write(jpg)
+            return
+        if self.path == "/api/status":
+            self._send_json(self.runner.public_status())
             return
         if self.path == "/stream.mjpg":
             self.send_response(200)
@@ -661,7 +716,9 @@ class Handler(BaseHTTPRequestHandler):
                         continue
                     last = jpg
                     self.wfile.write(
-                        f"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: {len(jpg)}\r\n\r\n".encode()
+                        (
+                            f"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: {len(jpg)}\r\n\r\n"
+                        ).encode()
                     )
                     self.wfile.write(jpg)
                     self.wfile.write(b"\r\n")
@@ -689,7 +746,7 @@ def main() -> None:
 
     signal.signal(signal.SIGTERM, _sig)
     signal.signal(signal.SIGINT, _sig)
-    print(f"Serving live drone showcase on http://{HOST}:{PORT}", flush=True)
+    print(f"Serving live fleet rider showcase on http://{HOST}:{PORT}", flush=True)
     httpd.serve_forever(poll_interval=0.5)
 
 

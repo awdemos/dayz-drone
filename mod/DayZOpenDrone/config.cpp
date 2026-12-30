@@ -2,7 +2,7 @@ class CfgPatches
 {
     class DayZOpenDrone
     {
-        units[] = {"OD_Drone", "OD_DroneTiny", "OD_DroneHeavy", "OD_DroneBabaYaga", "OD_DroneHeadset"};
+        units[] = {"OD_Drone", "OD_DroneTiny", "OD_DroneHeavy", "OD_DroneBabaYaga", "OD_DroneHeadset", "OD_RideBody", "OD_RidePod", "OD_RideArm", "OD_RideBlade"};
         weapons[] = {};
         requiredVersion = 0.1;
         requiredAddons[] = {"DZ_Data", "DZ_Scripts"};
@@ -50,7 +50,7 @@ class CfgVehicles
         scope = 2;
         displayName = "Recon Quadcopter Drone";
         descriptionShort = "Standard recon and delivery quadcopter (2 mortar rounds, day/NV/thermal pod).";
-        model = "dz\gear\tools\electronicCase.p3d";
+        model = "dz\gear\containers\Protector_Case.p3d";
         hiddenSelectionsTextures[] = {};
     };
 
@@ -70,6 +70,42 @@ class CfgVehicles
     {
         displayName = "Baba Yaga Heavy Drone";
         descriptionShort = "Heavy bomber drone class carrying 8 heavy mortar rounds with long-range payload camera.";
+    };
+
+    class OD_RotorPod : House
+    {
+        scope = 1;
+        model = "dz\gear\containers\Protector_Case.p3d";
+    };
+
+    class OD_RotorBlade : House
+    {
+        scope = 1;
+        model = "dz\gear\consumables\single_plank.p3d";
+    };
+
+    class OD_RideBody : House
+    {
+        scope = 1;
+        model = "dz\gear\camping\wooden_case.p3d";
+    };
+
+    class OD_RidePod : House
+    {
+        scope = 1;
+        model = "dz\gear\containers\Protector_Case.p3d";
+    };
+
+    class OD_RideArm : House
+    {
+        scope = 1;
+        model = "dz\gear\consumables\single_plank.p3d";
+    };
+
+    class OD_RideBlade : House
+    {
+        scope = 1;
+        model = "dz\gear\consumables\single_plank.p3d";
     };
 
     class OD_MortarRound : Inventory_Base

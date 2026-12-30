@@ -151,6 +151,45 @@ def validate_source(text: str, name: str = "<memory>") -> list[Issue]:
         issues.append(Issue(name, 0, "UNCLOSED_COMMENT", "unterminated block comment"))
     for ch, ln in stack:
         issues.append(Issue(name, ln, "UNCLOSED_BRACKET", f"unclosed '{ch}' opened here"))
+    extra = _check_duplicate_locals(text, name)
+    seen_keys = {(it.file, it.line, it.code) for it in issues}
+    for it in extra:
+        if (it.file, it.line, it.code) not in seen_keys:
+            issues.append(it)
+    return issues
+
+
+def _check_duplicate_locals(text: str, name: str) -> list[Issue]:
+    from collections import Counter
+
+    issues: list[Issue] = []
+    pattern = re.compile(r"^    [A-Za-z_]\w*[\w<>\[\],\s]*\s+(\w+)\s*\([^;{}]*\)\s*\{", re.M)
+    decl_re = re.compile(
+        r"\b(?:float|int|string|vector|bool|EntityAI|PlayerBase|Object|Camera|Widget|"
+        r"TextWidget|PPERequesterBase|OD[A-Za-z0-9]+)\s+(\w+)\s*="
+    )
+    for m in pattern.finditer(text):
+        brace = text.rfind("{", m.start(), m.end())
+        depth = 0
+        end = brace
+        for j in range(brace, len(text)):
+            if text[j] == "{":
+                depth += 1
+            elif text[j] == "}":
+                depth -= 1
+                if depth == 0:
+                    end = j
+                    break
+        body = text[brace:end]
+        matches = [(mm.group(1), mm.start()) for mm in decl_re.finditer(body)]
+        counts = Counter(n for n, _ in matches)
+        reported: set[str] = set()
+        for var_name, pos in matches:
+            if counts[var_name] > 1 and var_name not in reported:
+                reported.add(var_name)
+                ln = text[: brace + pos].count("\n") + 1
+                msg = f"local '{var_name}' declared more than once in method scope"
+                issues.append(Issue(name, ln, "DUP_LOCAL", msg))
     return issues
 
 

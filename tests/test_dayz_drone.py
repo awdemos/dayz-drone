@@ -69,7 +69,6 @@ def test_repo_enforce_sources_and_config_clean():
     for cls in ("OD_Drone", "OD_DroneKit", "OD_DroneController"):
         assert f"class {cls} :" in cfg
     for model in (
-        "dz\\gear\\tools\\electronicCase.p3d",
         "dz\\gear\\containers\\Protector_Case.p3d",
         "dz\\gear\\radio\\unitra_wilga.p3d",
     ):
@@ -244,3 +243,14 @@ def test_complex_formula_and_chain_flagged():
     good_lines = "\n".join(f"if (!ctx.Write(a{i})) return false;" for i in range(19))
     good = "class X { bool F() {\n" + good_lines + "\nreturn true; } }"
     assert "COMPLEX_FORMULA" not in [i.code for i in validate_source(good, "test.c")]
+
+
+def test_dup_local_var_flagged():
+    from tools.validate_enforce import validate_source
+
+    src = (
+        "class A {\n    void F()\n    {\n"
+        "        float x = 1.0;\n        vector x = Vector(0, 0, 0);\n    }\n}\n"
+    )
+    codes = [i.code for i in validate_source(src, "a.c")]
+    assert "DUP_LOCAL" in codes

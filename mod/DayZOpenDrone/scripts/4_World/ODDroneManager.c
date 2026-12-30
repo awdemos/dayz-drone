@@ -3,7 +3,19 @@ class ODDroneManager
     protected static ref ODDroneManager s_Instance;
     protected ref array<ref ODDroneFlight> m_Drones = new array<ref ODDroneFlight>();
     protected ref array<ref ODMortarDrop> m_Drops = new array<ref ODMortarDrop>();
+    protected ref array<ref ODRidableMount> m_Mounts = new array<ref ODRidableMount>();
+    protected int m_NextMountNum = 1;
+    protected bool m_ChaseCamEnabled = false;
+    protected string m_ChaseMountId = "";
+    protected float m_ChaseCamYaw = 180.0;
+    protected float m_LastWeatherKeepMs = 0.0;
+    protected float m_CamYawOff = 0.0;
+    protected float m_CamDist = 22.0;
+    protected float m_CamHeight = 4.0;
+    protected bool m_ClearSkyEnabled = false;
+    protected float m_ClearSkyHour = 15.4;
     protected ref map<string, string> m_PilotTiers = new map<string, string>();
+    protected ref map<string, string> m_AiOwnerBind = new map<string, string>();
     protected ref ODConfigData m_Cfg;
     protected ref Timer m_TickTimer;
     protected ref Timer m_CmdTimer;
@@ -20,6 +32,10 @@ class ODDroneManager
     protected string m_SpectatorDroneId = "";
     protected string m_SpectatorTarget = "auto";
     protected float m_LastSpectatorIdleMs = 0.0;
+    protected bool m_HoldEnabled = false;
+    protected string m_HoldPlainId = "";
+    protected vector m_HoldPos = Vector(0, 0, 0);
+    protected float m_HoldYaw = 0.0;
     protected string m_LastBridgeResult = "idle";
 
     static ODDroneManager GetInstance()
@@ -43,11 +59,11 @@ class ODDroneManager
 
         if (!m_TickTimer)
             m_TickTimer = new Timer(CALL_CATEGORY_SYSTEM);
-        m_TickTimer.Run(0.1, this, "TickFlight", null, true);
+        m_TickTimer.Run(0.05, this, "TickFlight", null, true);
 
         if (!m_CmdTimer)
             m_CmdTimer = new Timer(CALL_CATEGORY_SYSTEM);
-        m_CmdTimer.Run(0.5, this, "ReadBridgeCommand", null, true);
+        m_CmdTimer.Run(0.25, this, "ReadBridgeCommand", null, true);
 
         if (!m_StateTimer)
             m_StateTimer = new Timer(CALL_CATEGORY_SYSTEM);
@@ -57,7 +73,7 @@ class ODDroneManager
         m_LastBatteryMs = m_LastTickMs;
         m_LastGearStatusMs = m_LastTickMs;
         ExportState();
-        Print("[DayZOpenDrone] Server drone manager started (0.1s flight tick, bridge at $profile:DayZDrone/)");
+        Print("[DayZOpenDrone] Server drone manager started (0.05s flight tick, bridge at $profile:DayZDrone/)");
     }
 
     ODConfigData Cfg()
@@ -133,6 +149,35 @@ class ODDroneManager
         d.mortarMax = ODDroneSpec.MortarsFor(tier);
         d.mortarCount = d.mortarMax;
         d.mortarAmmo = ODDroneSpec.MortarAmmoFor(tier);
+        d.rotorCount = 4;
+        d.rotorRing = 1.05;
+        d.bladeScale = 0.85;
+        d.podScale = 0.45;
+        d.riderHeight = 0.4;
+        if (tier == "tiny")
+        {
+            d.rotorCount = 4;
+            d.rotorRing = 0.5;
+            d.bladeScale = 0.45;
+            d.podScale = 0.28;
+            d.riderHeight = 0.25;
+        }
+        else if (tier == "heavy")
+        {
+            d.rotorCount = 6;
+            d.rotorRing = 1.75;
+            d.bladeScale = 1.15;
+            d.podScale = 0.7;
+            d.riderHeight = 0.65;
+        }
+        else if (tier == "babayaga")
+        {
+            d.rotorCount = 8;
+            d.rotorRing = 2.9;
+            d.bladeScale = 1.45;
+            d.podScale = 1.0;
+            d.riderHeight = 0.85;
+        }
     }
 
     ODDroneFlight LaunchDrone(vector pos, string pilotId, string pilotName, string initialMode, bool isHumanPilot, string tierIn = "recon")
@@ -169,11 +214,12 @@ class ODDroneManager
         d.mode = initialMode;
         d.lastResult = "launched " + ODDroneSpec.LabelForTier(tier) + " drone " + droneId;
         m_Drones.Insert(d);
+        d.SpawnRotorVisuals();
         Print("[DayZOpenDrone] Launched " + droneId + " (" + d.droneClass + ", scale " + scale.ToString() + ", mortars " + d.mortarCount.ToString() + ") for " + pilotName + " at " + sp.ToString());
         return d;
     }
 
-    ODDroneFlight SpawnParkedDrone(vector pos, string tierIn)
+    ODDroneFlight SpawnParkedDrone(vector pos, string tierIn, float explicitY = 0.0)
     {
         string tier = ODDroneSpec.NormalizeTier(tierIn);
         string className = ODDroneSpec.ClassForTier(tier);
@@ -182,7 +228,10 @@ class ODDroneManager
         m_NextDroneNum = m_NextDroneNum + 1;
 
         float sy = GetGame().SurfaceY(pos[0], pos[2]);
-        vector sp = Vector(pos[0], sy + 0.35, pos[2]);
+        float spY = sy + 0.35;
+        if (explicitY > 0.5)
+            spY = explicitY;
+        vector sp = Vector(pos[0], spY, pos[2]);
         EntityAI ent = EntityAI.Cast(GetGame().CreateObject(className, sp, false, true));
         if (!ent)
         {
@@ -204,6 +253,7 @@ class ODDroneManager
         d.targetAltAgl = 8.0;
         d.lastResult = "parked on ground; unclaimed";
         m_Drones.Insert(d);
+        d.SpawnRotorVisuals();
         Print("[DayZOpenDrone] Spawned parked drone " + droneId + " (" + d.droneClass + ") at " + sp.ToString());
         return d;
     }
@@ -240,10 +290,12 @@ class ODDroneManager
         best.pilotName = owner;
         best.isHumanPilot = false;
         best.mode = "takeoff";
-        best.targetAltAgl = 8.0;
+        vector bp = best.entity.GetPosition();
+        float claimGnd = GetGame().SurfaceY(bp[0], bp[2]);
+        float claimAbv = bp[1] - claimGnd;
+        best.targetAltAgl = Math.Max(8.0, claimAbv + 5.0);
         best.despawnOnLand = false;
         best.landedAtMs = 0.0;
-        vector bp = best.entity.GetPosition();
         best.launchPos = Vector(bp[0], GetGame().SurfaceY(bp[0], bp[2]), bp[2]);
         best.lastResult = "claimed by " + owner + " from ground; taking off";
         Print("[DayZOpenDrone] " + owner + " claimed parked drone " + best.id + " at distance " + bestDist.ToString() + "m");
@@ -292,6 +344,20 @@ class ODDroneManager
         if (!ctx.Read(inP))
             return;
 
+        ODDroneFlight rDrone = FindMountedDroneForRider(pb.GetIdentity().GetPlainId());
+        if (rDrone)
+        {
+            ApplyManualAxes(rDrone, inP.fwd, inP.strafe, inP.climb, inP.yawRate, 0.35);
+            return;
+        }
+
+        ODRidableMount ridden = FindMountByRider(pb.GetIdentity().GetPlainId());
+        if (ridden)
+        {
+            ApplyMountMove(ridden, inP.fwd, inP.strafe, inP.climb, inP.yawRate, 0.35);
+            return;
+        }
+
         string blockWhy = "";
         if (!CanPilotHuman(pb, blockWhy))
         {
@@ -335,6 +401,7 @@ class ODDroneManager
         d.cmdClimb = ODMath.ClampFloat(climb, -1.0, 1.0);
         d.cmdYawRate = ODMath.ClampFloat(yawRate, -1.0, 1.0);
         d.manualUntilMs = GetGame().GetTime() + (holdSec * 1000.0);
+        d.hoverAbsY = 0.0;
         if (d.mode == "hover" || d.mode == "fly")
             d.mode = "fly";
     }
@@ -437,6 +504,14 @@ class ODDroneManager
             d.targetAltAgl = ODMath.ClampFloat(curAlt, d.minAltAgl, d.maxAltAgl);
             d.mode = "hover";
             d.lastResult = "holding hover";
+        }
+        else if (action == "return_land")
+        {
+            d.despawnOnLand = false;
+            if (d.targetPos[0] == 0.0 && d.targetPos[2] == 0.0)
+                d.targetPos = Vector(d.launchPos[0], d.launchPos[1], d.launchPos[2]);
+            d.mode = "return_land";
+            d.lastResult = "returning to owner position to land";
         }
         else if (action == "land")
         {
@@ -891,6 +966,215 @@ class ODDroneManager
         SendIdleStatusToPlayer(pb);
     }
 
+    ODRidableMount FindMountById(string id)
+    {
+        for (int i = 0; i < m_Mounts.Count(); i++)
+        {
+            ODRidableMount m = m_Mounts.Get(i);
+            if (m && m.id == id)
+                return m;
+        }
+        return null;
+    }
+
+    ODRidableMount FindMountByRider(string plainId)
+    {
+        for (int i = 0; i < m_Mounts.Count(); i++)
+        {
+            ODRidableMount m = m_Mounts.Get(i);
+            if (m && m.riderPlainId == plainId && m.riderPlainId != "")
+                return m;
+        }
+        return null;
+    }
+
+    void ApplyMountMove(ODRidableMount m, float f, float s, float c, float yr, float dur)
+    {
+        if (!m)
+            return;
+        m.cmdFwd = ODMath.ClampFloat(f, -1.0, 1.0);
+        m.cmdStrafe = ODMath.ClampFloat(s, -1.0, 1.0);
+        m.cmdClimb = ODMath.ClampFloat(c, -1.0, 1.0);
+        m.cmdYawRate = ODMath.ClampFloat(yr, -1.0, 1.0);
+        m.manualUntilMs = GetGame().GetTime() + (dur * 1000.0);
+        m.mode = "fly";
+        m.lastResult = "flying manual mount segment";
+    }
+
+    ODRidableMount SpawnRidableMount(vector pos, float explicitY)
+    {
+        string id = "mount_" + m_NextMountNum.ToString();
+        m_NextMountNum = m_NextMountNum + 1;
+        float sy = GetGame().SurfaceY(pos[0], pos[2]);
+        float py = sy + 0.8;
+        if (explicitY > 0.5)
+            py = explicitY;
+        ODRidableMount m = new ODRidableMount();
+        m.id = id;
+        m.pos = Vector(pos[0], py, pos[2]);
+        m.yaw = 0.0;
+        m.hoverY = py + 5.0;
+        m.targetY = py + 5.0;
+        m.mode = "landed";
+        m.lastResult = "8-blade rideable drone parked";
+        m.SpawnParts();
+        m_Mounts.Insert(m);
+        Print("[DayZOpenDrone] Spawned 8-blade rideable mount " + id + " at " + m.pos.ToString());
+        return m;
+    }
+
+    void DismountMount(ODRidableMount m)
+    {
+        if (!m || m.riderPlainId == "")
+            return;
+        PlayerBase pb = FindHumanByPlainId(m.riderPlainId);
+        if (pb)
+        {
+            float gy = GetGame().SurfaceY(m.pos[0], m.pos[2]);
+            float footY = Math.Max(gy + 0.3, m.pos[1]);
+            pb.SetPosition(Vector(m.pos[0] + 3.5, footY, m.pos[2] + 2.0));
+        }
+        Print("[DayZOpenDrone] Dismounted rider from mount " + m.id);
+        m.riderPlainId = "";
+        m.mode = "land";
+        m.lastResult = "dismounted; landing mount";
+    }
+
+    void StepMounts(float dt, float nowMs)
+    {
+        for (int i = m_Mounts.Count() - 1; i >= 0; i--)
+        {
+            ODRidableMount m = m_Mounts.Get(i);
+            if (!m)
+            {
+                m_Mounts.Remove(i);
+                continue;
+            }
+            bool flying = m.mode != "landed" && m.mode != "parked";
+            float spin = 25.0;
+            if (flying)
+                spin = 560.0;
+            m.rotorPhase = ODMath.Wrap360(m.rotorPhase + (spin * dt));
+
+            float maxSpd = 13.0;
+            float maxClimb = 5.0;
+            float desVx = 0.0;
+            float desVy = 0.0;
+            float desVz = 0.0;
+
+            if (m.mode == "takeoff")
+            {
+                desVy = ODMath.ClampFloat((m.targetY - m.pos[1]) * 1.6, -maxClimb, maxClimb);
+                desVx = m.vx * 0.85;
+                desVz = m.vz * 0.85;
+                if (Math.AbsFloat(m.targetY - m.pos[1]) < 0.5)
+                {
+                    m.mode = "hover";
+                    m.hoverY = m.pos[1];
+                    m.lastResult = "8-blade drone airborne hover";
+                    Print("[DayZOpenDrone] Mount " + m.id + " airborne at " + m.pos.ToString());
+                }
+            }
+            else if (m.mode == "hover")
+            {
+                float bob = ODMath.SinDeg(nowMs * 0.12) * 0.22;
+                float ty = m.hoverY + bob;
+                desVy = ODMath.ClampFloat((ty - m.pos[1]) * 2.2, -maxClimb, maxClimb);
+                desVx = m.vx * 0.85;
+                desVz = m.vz * 0.85;
+            }
+            else if (m.mode == "fly")
+            {
+                float sinY = ODMath.SinDeg(m.yaw);
+                float cosY = ODMath.CosDeg(m.yaw);
+                desVx = (m.cmdFwd * sinY + m.cmdStrafe * cosY) * maxSpd;
+                desVz = (m.cmdFwd * cosY - m.cmdStrafe * sinY) * maxSpd;
+                desVy = m.cmdClimb * maxClimb;
+                m.yaw = ODMath.Wrap360(m.yaw + (m.cmdYawRate * 45.0 * dt));
+                if (nowMs > m.manualUntilMs)
+                {
+                    m.cmdFwd = 0.0;
+                    m.cmdStrafe = 0.0;
+                    m.cmdClimb = 0.0;
+                    m.hoverY = m.pos[1];
+                    m.mode = "hover";
+                    m.lastResult = "manual segment done; hovering";
+                }
+            }
+            else if (m.mode == "land")
+            {
+                float gy = GetGame().SurfaceY(m.pos[0], m.pos[2]);
+                desVy = -3.5;
+                desVx = m.vx * 0.8;
+                desVz = m.vz * 0.8;
+                if (m.pos[1] <= gy + 0.6)
+                {
+                    m.pos = Vector(m.pos[0], gy + 0.5, m.pos[2]);
+                    m.mode = "landed";
+                    m.vy = 0.0;
+                    m.lastResult = "8-blade mount landed";
+                    m.ApplyVisuals();
+                    continue;
+                }
+            }
+
+            m.vx = m.vx + ((desVx - m.vx) * 0.35);
+            m.vz = m.vz + ((desVz - m.vz) * 0.35);
+            m.vy = m.vy + ((desVy - m.vy) * 0.45);
+            float nx = m.pos[0] + (m.vx * dt);
+            float nz = m.pos[2] + (m.vz * dt);
+            float ny = m.pos[1] + (m.vy * dt);
+            if (m.mode != "landed" && m.mode != "land")
+            {
+                float nsy = GetGame().SurfaceY(nx, nz);
+                if (ny < nsy + 2.0)
+                    ny = nsy + 2.0;
+            }
+            m.pos = Vector(nx, ny, nz);
+            m.ApplyVisuals();
+
+            if (m.riderPlainId != "")
+            {
+                PlayerBase rp = FindHumanByPlainId(m.riderPlainId);
+                if (rp)
+                {
+                    vector seatPos = Vector(m.pos[0], m.pos[1] + 1.35, m.pos[2]);
+                    rp.SetPosition(seatPos);
+                    rp.SetDirection(Vector(ODMath.SinDeg(m.yaw), 0.0, ODMath.CosDeg(m.yaw)));
+                }
+                else
+                {
+                    m.riderPlainId = "";
+                }
+            }
+        }
+    }
+
+    void SetClearSky(float hour)
+    {
+        int y, mo, d, h, mi;
+        GetGame().GetWorld().GetDate(y, mo, d, h, mi);
+        int hi = Math.Round(hour);
+        int mif = Math.Round((hour - hi) * 60.0);
+        GetGame().GetWorld().SetDate(y, mo, d, hi, mif);
+        Weather w = GetGame().GetWeather();
+        if (w)
+        {
+            if (w.GetRain())
+            {
+                w.GetRain().SetLimits(0.0, 0.0);
+                w.GetRain().Set(0.0, 0.0, 0.0);
+            }
+            if (w.GetOvercast())
+            {
+                w.GetOvercast().SetLimits(0.05, 0.18);
+                w.GetOvercast().Set(0.1, 0.0, 0.0);
+            }
+        }
+        m_LastWeatherKeepMs = GetGame().GetTime();
+        Print("[DayZOpenDrone] Cleared sky and set hour=" + hour.ToString());
+    }
+
     void TickFlight()
     {
         if (!m_Initialized)
@@ -901,12 +1185,15 @@ class ODDroneManager
         m_LastTickMs = nowMs;
         dt = ODMath.ClampFloat(dt, 0.02, 0.5);
         TickPilotGear(nowMs);
+        TickHoldPlayer();
 
         for (int i = m_Drones.Count() - 1; i >= 0; i--)
         {
             ODDroneFlight d = m_Drones.Get(i);
             if (!d || !d.entity)
             {
+                if (d)
+                    d.DeleteRotorVisuals();
                 m_Drones.Remove(i);
                 continue;
             }
@@ -931,16 +1218,20 @@ class ODDroneManager
             StepDrone(d, dt, nowMs);
             if (d.despawnOnLand && d.mode == "landed" && d.landedAtMs > 0.0 && nowMs - d.landedAtMs > 2500.0)
             {
+                d.DeleteRotorVisuals();
                 GetGame().ObjectDelete(d.entity);
                 m_Drones.Remove(i);
                 continue;
             }
 
-            if (ODMath.ModInt(m_TickCount + i, 2) == 0)
+            if (ODMath.ModInt(m_TickCount + i, 4) == 0)
                 SendPilotStatus(d);
         }
         StepDrops(dt);
+        StepMounts(dt, nowMs);
         TickSpectator(nowMs);
+        if (m_ClearSkyEnabled && nowMs - m_LastWeatherKeepMs > 20000.0)
+            SetClearSky(m_ClearSkyHour);
     }
 
     void StepDrone(ODDroneFlight d, float dt, float nowMs)
@@ -950,6 +1241,10 @@ class ODDroneManager
         float curAlt = pos[1] - sy;
         float maxSpd = d.maxSpeedMs;
         float maxClimb = d.maxClimbMs;
+        float rSpin = 24.0;
+        if (d.mode != "landed")
+            rSpin = 200.0;
+        d.rotorPhase = ODMath.Wrap360(d.rotorPhase + (rSpin * dt));
 
         if (d.mode == "landed")
         {
@@ -957,6 +1252,8 @@ class ODDroneManager
             d.vy = 0.0;
             d.vz = 0.0;
             d.speedMs = 0.0;
+            d.UpdateRotorVisuals();
+            UpdateRiderOnDrone(d);
             return;
         }
 
@@ -985,9 +1282,11 @@ class ODDroneManager
         else if (d.mode == "takeoff" || d.mode == "hover")
         {
             float targetAlt = d.targetAltAgl;
-            if (d.mode == "takeoff")
+            if (d.mode == "takeoff" && d.hoverAbsY <= 0.5)
                 targetAlt = d.targetAltAgl;
-            desVy = ODMath.ClampFloat((targetAlt - curAlt) * 1.8, -maxClimb, maxClimb);
+            if (d.hoverAbsY > 0.5)
+                targetAlt = d.hoverAbsY - sy;
+            desVy = ODMath.ClampFloat((targetAlt - curAlt) * 1.6, -maxClimb, maxClimb);
             if (d.mode == "takeoff" && Math.AbsFloat(curAlt - targetAlt) < 0.4)
             {
                 d.mode = "hover";
@@ -1019,20 +1318,55 @@ class ODDroneManager
         else if (d.mode == "follow")
         {
             PlayerBase pb = FindHumanByPlainId(d.pilotId);
+            if (!pb && m_AiOwnerBind.Contains(d.pilotId))
+            {
+                string boundId = m_AiOwnerBind.Get(d.pilotId);
+                pb = FindHumanByPlainId(boundId);
+            }
             vector ownerPos = d.launchPos;
+            vector fdir = Vector(0, 0, 1);
             if (pb)
+            {
                 ownerPos = pb.GetPosition();
+                fdir = pb.GetDirection();
+            }
             else if (d.targetPos[0] != 0.0 || d.targetPos[2] != 0.0)
                 ownerPos = d.targetPos;
 
-            float hoverX = ownerPos[0] + 3.0;
-            float hoverZ = ownerPos[2] + 3.0;
-            float hoverY = Math.Max(ownerPos[1] + 4.0, GetGame().SurfaceY(hoverX, hoverZ) + 5.0);
+            float fhLen = Math.Sqrt((fdir[0] * fdir[0]) + (fdir[2] * fdir[2]));
+            if (fhLen > 0.1)
+            {
+                fdir = Vector(fdir[0] / fhLen, 0.0, fdir[2] / fhLen);
+            }
+            float hoverX = ownerPos[0] + (fdir[0] * 8.0) + (fdir[2] * 3.0);
+            float hoverZ = ownerPos[2] + (fdir[2] * 8.0) - (fdir[0] * 3.0);
+            float hoverY = Math.Max(ownerPos[1] + 2.4, GetGame().SurfaceY(hoverX, hoverZ) + d.minAltAgl + 0.5);
             float dx2 = hoverX - pos[0];
             float dz2 = hoverZ - pos[2];
             desVx = ODMath.ClampFloat(dx2 * 1.6, -maxSpd, maxSpd);
             desVz = ODMath.ClampFloat(dz2 * 1.6, -maxSpd, maxSpd);
             desVy = ODMath.ClampFloat((hoverY - pos[1]) * 1.5, -maxClimb, maxClimb);
+        }
+        else if (d.mode == "fleet_orbit")
+        {
+            PlayerBase anchorPb = FindHumanByPlainId(d.fleetAnchorPlainId);
+            vector anchorPos = d.launchPos;
+            if (anchorPb)
+                anchorPos = anchorPb.GetPosition();
+            d.orbitPhaseDeg = ODMath.Wrap360(d.orbitPhaseDeg + (d.orbitSpeedDeg * dt));
+            float ox = anchorPos[0] + (ODMath.SinDeg(d.orbitPhaseDeg) * d.orbitRadius);
+            float oz = anchorPos[2] + (ODMath.CosDeg(d.orbitPhaseDeg) * d.orbitRadius);
+            float bob = ODMath.SinDeg(d.orbitPhaseDeg * 3.0) * 0.45;
+            float oy = anchorPos[1] + d.orbitHeightOff + bob;
+            float tMax = maxSpd * 1.4;
+            desVx = ODMath.ClampFloat((ox - pos[0]) * 2.0, -tMax, tMax);
+            desVz = ODMath.ClampFloat((oz - pos[2]) * 2.0, -tMax, tMax);
+            desVy = ODMath.ClampFloat((oy - pos[1]) * 2.4, -maxClimb * 1.4, maxClimb * 1.4);
+            float targetYaw = ODMath.Wrap360(d.orbitPhaseDeg + 90.0);
+            float ydiff = ODMath.Wrap360(targetYaw - d.yaw);
+            if (ydiff > 180.0)
+                ydiff = ydiff - 360.0;
+            d.yaw = ODMath.Wrap360(d.yaw + (ydiff * 0.12));
         }
         else if (d.mode == "rtl")
         {
@@ -1055,8 +1389,31 @@ class ODDroneManager
                 d.lastResult = "returned to launch; landing";
             }
         }
+        else if (d.mode == "return_land")
+        {
+            float rdx = d.targetPos[0] - pos[0];
+            float rdz = d.targetPos[2] - pos[2];
+            float rdist = Math.Sqrt(rdx * rdx + rdz * rdz);
+            if (rdist > 0.2)
+            {
+                float rspd = Math.Min(maxSpd, rdist * 1.4);
+                desVx = (rdx / rdist) * rspd;
+                desVz = (rdz / rdist) * rspd;
+            }
+            float rcruise = Math.Max(d.targetPos[1] + 7.0, sy + 8.0);
+            if (rdist < 6.0)
+                rcruise = d.targetPos[1] + 4.0;
+            desVy = ODMath.ClampFloat((rcruise - pos[1]) * 1.5, -maxClimb, maxClimb);
+            if (rdist < 3.5)
+            {
+                d.mode = "land";
+                d.despawnOnLand = false;
+                d.lastResult = "returned to owner; landing beside them";
+            }
+        }
         else if (d.mode == "land")
         {
+            d.hoverAbsY = 0.0;
             desVy = -maxClimb * 0.55;
             d.vx = d.vx * 0.7;
             d.vz = d.vz * 0.7;
@@ -1110,6 +1467,8 @@ class ODDroneManager
         d.entity.SetPosition(nextPos);
         d.entity.SetDirection(Vector(ODMath.SinDeg(d.yaw), 0.0, ODMath.CosDeg(d.yaw)));
         d.speedMs = Math.Sqrt(d.vx * d.vx + d.vz * d.vz);
+        d.UpdateRotorVisuals();
+        UpdateRiderOnDrone(d);
 
         float drain = m_Cfg.batteryDrainPctPerMin * (dt / 60.0);
         d.battery = ODMath.ClampFloat(d.battery - drain, 0.0, 100.0);
@@ -1132,6 +1491,32 @@ class ODDroneManager
                 }
             }
         }
+    }
+
+    ODDroneFlight FindMountedDroneForRider(string plainId)
+    {
+        for (int i = 0; i < m_Drones.Count(); i++)
+        {
+            ODDroneFlight d = m_Drones.Get(i);
+            if (d && d.riderPlainId == plainId && d.riderPlainId != "")
+                return d;
+        }
+        return null;
+    }
+
+    void UpdateRiderOnDrone(ODDroneFlight d)
+    {
+        if (!d || !d.entity || d.riderPlainId == "")
+            return;
+        PlayerBase rp = FindHumanByPlainId(d.riderPlainId);
+        if (!rp)
+        {
+            d.riderPlainId = "";
+            return;
+        }
+        vector p = d.entity.GetPosition();
+        rp.SetPosition(Vector(p[0], p[1] + d.riderHeight, p[2]));
+        rp.SetDirection(Vector(ODMath.SinDeg(d.yaw), 0.0, ODMath.CosDeg(d.yaw)));
     }
 
     void BuildStatusForDrone(ODDroneFlight d, ODStatusParam st)
@@ -1193,11 +1578,45 @@ class ODDroneManager
     {
         if (m_SpectatorPlainId == "")
             return;
-        if (ODMath.ModInt(m_TickCount, 2) != 0)
+        if (ODMath.ModInt(m_TickCount, 4) != 0)
             return;
         PlayerBase sp = FindHumanByPlainId(m_SpectatorPlainId);
         if (!sp || !sp.GetIdentity())
             return;
+
+        if (m_ChaseCamEnabled && m_ChaseMountId != "")
+        {
+            ODDroneFlight cm = FindDroneById(m_ChaseMountId);
+            if (cm && cm.entity)
+            {
+                ODStatusParam stc = new ODStatusParam();
+                vector cp = cm.entity.GetPosition();
+                stc.x = cp[0];
+                stc.y = cp[1];
+                stc.z = cp[2];
+                stc.yaw = m_ChaseCamYaw;
+                stc.battery = cm.battery;
+                stc.altAgl = cp[1] - GetGame().SurfaceY(cp[0], cp[2]);
+                stc.speed = cm.speedMs;
+                stc.droneId = cm.id;
+                stc.mode = cm.mode;
+                stc.camMode = "day";
+                stc.classLabel = ODDroneSpec.LabelForTier(cm.tier);
+                stc.tier = cm.tier;
+                stc.mortarCount = cm.mortarCount;
+                stc.mortarMax = cm.mortarMax;
+                stc.bodyScale = cm.bodyScale;
+                stc.spectate = true;
+                stc.chaseCam = true;
+                stc.camYawOff = m_CamYawOff;
+                stc.camDist = m_CamDist;
+                stc.camHeight = m_CamHeight;
+                stc.controlOk = true;
+                stc.blockReason = "";
+                GetGame().RPCSingleParam(sp, OD_RPC_STATUS, stc, false, sp.GetIdentity());
+                return;
+            }
+        }
         ODDroneFlight target = ResolveSpectatorDrone();
         if (target && target.entity)
         {
@@ -1214,6 +1633,166 @@ class ODDroneManager
             m_LastSpectatorIdleMs = nowMs;
             SendIdleStatusToPlayer(sp);
         }
+    }
+
+    bool TeleportPlayerToRoof(PlayerBase pb, string classFilter, vector searchCenter, float searchRadius, float faceYawDeg)
+    {
+        if (!pb)
+            return false;
+        string cls = classFilter;
+        if (cls == "")
+            cls = "Land_Hotel";
+        float rad = searchRadius;
+        if (rad < 50.0)
+            rad = 2500.0;
+
+        array<Object> objs = new array<Object>();
+        GetGame().GetObjectsAtPosition(Vector(searchCenter[0], 40.0, searchCenter[2]), rad, objs, null);
+        Object bestB = null;
+        float bestDist = 999999.0;
+        for (int i = 0; i < objs.Count(); i++)
+        {
+            Object o = objs.Get(i);
+            if (!o || (o.GetType() != cls && cls != "any_hotel"))
+                continue;
+            if (cls == "any_hotel" && o.GetType() != "Land_Hotel" && o.GetType() != "Land_Hotel_Damaged")
+                continue;
+            float dd = ODMath.Dist2D(o.GetPosition(), searchCenter);
+            if (dd < bestDist)
+            {
+                bestDist = dd;
+                bestB = o;
+            }
+        }
+        if (!bestB)
+        {
+            m_LastBridgeResult = "no building " + cls + " found within " + rad.ToString() + "m of search center";
+            Print("[DayZOpenDrone] teleport_roof failed: " + m_LastBridgeResult);
+            return false;
+        }
+
+        vector hp = bestB.GetPosition();
+        float gy = GetGame().SurfaceY(hp[0], hp[2]);
+        ref array<float> rxs = new array<float>();
+        ref array<float> rzs = new array<float>();
+        ref array<float> rys = new array<float>();
+        ref map<int, int> bins = new map<int, int>();
+        for (float ox = -32.0; ox <= 32.01; ox = ox + 6.0)
+        {
+            for (float oz = -32.0; oz <= 32.01; oz = oz + 6.0)
+            {
+                vector a = Vector(hp[0] + ox, gy + 90.0, hp[2] + oz);
+                vector b = Vector(hp[0] + ox, gy - 5.0, hp[2] + oz);
+                vector cp = Vector(0, 0, 0);
+                vector cd = Vector(0, 1, 0);
+                int cc = 0;
+                bool hit = DayZPhysics.RaycastRV(a, b, cp, cd, cc);
+                if (hit && cp[1] > gy + 8.0)
+                {
+                    int bkey = Math.Round(cp[1] * 2.0);
+                    int cnt = 0;
+                    if (bins.Contains(bkey))
+                        cnt = bins.Get(bkey);
+                    bins.Set(bkey, cnt + 1);
+                    rxs.Insert(cp[0]);
+                    rzs.Insert(cp[2]);
+                    rys.Insert(cp[1]);
+                }
+            }
+        }
+        if (rxs.Count() == 0)
+        {
+            m_LastBridgeResult = "found " + cls + " at " + hp.ToString() + " but roof raycasts found no surface above ground";
+            Print("[DayZOpenDrone] " + m_LastBridgeResult);
+            return false;
+        }
+        int bestKey = 0;
+        int bestCnt = -1;
+        for (int k = 0; k < bins.Count(); k++)
+        {
+            int cval = bins.GetElement(k);
+            if (cval > bestCnt)
+            {
+                bestCnt = cval;
+                bestKey = bins.GetKey(k);
+            }
+        }
+
+        vector dir = Vector(ODMath.SinDeg(faceYawDeg), 0.0, ODMath.CosDeg(faceYawDeg));
+        float sumX = 0.0;
+        float sumZ = 0.0;
+        int nInBin = 0;
+        for (int q = 0; q < rxs.Count(); q++)
+        {
+            if (Math.Round(rys.Get(q) * 2.0) == bestKey)
+            {
+                sumX = sumX + rxs.Get(q);
+                sumZ = sumZ + rzs.Get(q);
+                nInBin++;
+            }
+        }
+        vector centerRoof = Vector(sumX / nInBin, 0.0, sumZ / nInBin);
+        vector chosen = Vector(rxs.Get(0), rys.Get(0), rzs.Get(0));
+        float bestScore = 999999.0;
+        for (int j = 0; j < rxs.Count(); j++)
+        {
+            if (Math.Round(rys.Get(j) * 2.0) != bestKey)
+                continue;
+            float cx = rxs.Get(j) - centerRoof[0];
+            float cz = rzs.Get(j) - centerRoof[2];
+            float dsq = (cx * cx) + (cz * cz);
+            if (dsq < bestScore)
+            {
+                bestScore = dsq;
+                chosen = Vector(rxs.Get(j), rys.Get(j), rzs.Get(j));
+            }
+        }
+        vector tpPos = Vector(chosen[0], chosen[1] + 0.2, chosen[2]);
+        pb.SetPosition(tpPos);
+        pb.SetDirection(dir);
+        m_LastBridgeResult = "teleported to roof of " + cls + " at " + tpPos.ToString() + " (ground Y=" + gy.ToString() + ", rooftop AGL=" + (chosen[1] - gy).ToString() + ")";
+        Print("[DayZOpenDrone] " + m_LastBridgeResult);
+        return true;
+    }
+
+    void ListHotelsAround(vector center, float radius)
+    {
+        array<Object> objs = new array<Object>();
+        GetGame().GetObjectsAtPosition(Vector(center[0], 40.0, center[2]), radius, objs, null);
+        ODOHotelList list = new ODOHotelList();
+        string summary = "";
+        for (int i = 0; i < objs.Count(); i++)
+        {
+            Object o = objs.Get(i);
+            if (!o || (o.GetType() != "Land_Hotel" && o.GetType() != "Land_Hotel_Damaged"))
+                continue;
+            vector p = o.GetPosition();
+            list.classes.Insert(o.GetType());
+            list.xs.Insert(Math.Round(p[0] * 10.0) / 10.0);
+            list.ys.Insert(Math.Round(p[1] * 10.0) / 10.0);
+            list.zs.Insert(Math.Round(p[2] * 10.0) / 10.0);
+            summary = summary + o.GetType() + "@(" + p[0].ToString() + "," + p[2].ToString() + ") ";
+        }
+        list.count = list.classes.Count();
+        JsonFileLoader<ODOHotelList>.JsonSaveFile(ODConfigData.ConfigDir() + "/hotels.json", list);
+        m_LastBridgeResult = "found " + list.count.ToString() + " hotels: " + summary;
+        Print("[DayZOpenDrone] list_hotels: " + m_LastBridgeResult);
+    }
+
+    void TickHoldPlayer()
+    {
+        if (!m_HoldEnabled || m_HoldPlainId == "")
+            return;
+        PlayerBase pb = FindHumanByPlainId(m_HoldPlainId);
+        if (!pb)
+            return;
+        vector cur = pb.GetPosition();
+        float dx = cur[0] - m_HoldPos[0];
+        float dz = cur[2] - m_HoldPos[2];
+        float dy = Math.AbsFloat(cur[1] - m_HoldPos[1]);
+        if (Math.Sqrt((dx * dx) + (dz * dz)) > 0.65 || dy > 1.2)
+            pb.SetPosition(m_HoldPos);
+        pb.SetDirection(Vector(ODMath.SinDeg(m_HoldYaw), 0.0, ODMath.CosDeg(m_HoldYaw)));
     }
 
     void ReadBridgeCommand()
@@ -1275,7 +1854,7 @@ class ODDroneManager
             string stier = cmd.param;
             if (stier == "")
                 stier = "recon";
-            ODDroneFlight sd = SpawnParkedDrone(Vector(sx, 0.0, sz), stier);
+            ODDroneFlight sd = SpawnParkedDrone(Vector(sx, 0.0, sz), stier, cmd.y);
             if (sd)
                 m_LastBridgeResult = "spawned parked " + sd.tier + " drone " + sd.id + " at <" + sd.entity.GetPosition().ToString() + ">";
         }
@@ -1307,6 +1886,252 @@ class ODDroneManager
             {
                 m_LastBridgeResult = "player not found for deploy_human";
             }
+        }
+        else if (cmd.action == "list_hotels")
+        {
+            vector hc = Vector(cmd.x, 0.0, cmd.z);
+            if (hc[0] == 0.0 && hc[2] == 0.0)
+                hc = Vector(6600.0, 0.0, 2600.0);
+            ListHotelsAround(hc, cmd.value);
+        }
+        else if (cmd.action == "hold_player")
+        {
+            if (cmd.param == "off")
+            {
+                m_HoldEnabled = false;
+                m_HoldPlainId = "";
+                m_LastBridgeResult = "released player hold for " + cmd.owner;
+            }
+            else
+            {
+                m_HoldPlainId = cmd.owner;
+                m_HoldEnabled = true;
+                m_HoldYaw = cmd.yawRate;
+                PlayerBase holdPb = FindHumanByPlainId(cmd.owner);
+                if (cmd.x != 0.0 || cmd.z != 0.0)
+                    m_HoldPos = Vector(cmd.x, cmd.y, cmd.z);
+                else if (holdPb)
+                    m_HoldPos = holdPb.GetPosition();
+                m_LastBridgeResult = "holding player " + cmd.owner + " at " + m_HoldPos.ToString() + " yaw=" + m_HoldYaw.ToString();
+                Print("[DayZOpenDrone] " + m_LastBridgeResult);
+            }
+        }
+        else if (cmd.action == "ride_drone")
+        {
+            ODDroneFlight rd = FindDroneById(cmd.droneId);
+            PlayerBase rrp = FindHumanByPlainId(cmd.owner);
+            if (rd && rd.entity && rrp)
+            {
+                if (m_HoldEnabled && m_HoldPlainId == cmd.owner)
+                    m_HoldEnabled = false;
+                rd.riderStartPos = rrp.GetPosition();
+                rd.riderPlainId = cmd.owner;
+                if (cmd.yawRate != 0.0)
+                    rd.yaw = cmd.yawRate;
+                float hoverTarget = rd.entity.GetPosition()[1] + 5.0;
+                if (cmd.value > 0.5)
+                    hoverTarget = cmd.value;
+                rd.hoverAbsY = hoverTarget;
+                rd.targetAltAgl = hoverTarget - GetGame().SurfaceY(rd.entity.GetPosition()[0], rd.entity.GetPosition()[2]);
+                rd.mode = "hover";
+                rd.lastResult = "player riding drone (hover)";
+                m_LastBridgeResult = "rider " + cmd.owner + " mounted on " + rd.id;
+                Print("[DayZOpenDrone] " + m_LastBridgeResult + " hoverY=" + hoverTarget.ToString());
+            }
+            else
+            {
+                m_LastBridgeResult = "ride_drone failed: drone or rider not found";
+            }
+        }
+        else if (cmd.action == "dismount_drone")
+        {
+            ODDroneFlight dd = FindMountedDroneForRider(cmd.owner);
+            if (cmd.droneId != "")
+                dd = FindDroneById(cmd.droneId);
+            if (dd)
+            {
+                if (dd.riderStartPos[0] != 0.0 || dd.riderStartPos[2] != 0.0)
+                {
+                    PlayerBase rdp = FindHumanByPlainId(cmd.owner);
+                    if (rdp)
+                        rdp.SetPosition(dd.riderStartPos);
+                }
+                dd.riderPlainId = "";
+                if (cmd.param == "land")
+                    dd.mode = "land";
+                m_LastBridgeResult = "dismounted rider from " + dd.id;
+            }
+        }
+        else if (cmd.action == "fleet_spawn")
+        {
+            string ftier = cmd.param;
+            if (ftier == "")
+                ftier = "recon";
+            float frad = cmd.value;
+            if (frad < 2.0)
+                frad = 10.0;
+            float fphase = cmd.yawRate;
+            vector anchorP = Vector(cmd.x, 0.0, cmd.z);
+            PlayerBase apb = FindHumanByPlainId(cmd.owner);
+            if (apb)
+                anchorP = apb.GetPosition();
+            vector startP = Vector(anchorP[0] + (ODMath.SinDeg(fphase) * frad), anchorP[1] + cmd.y, anchorP[2] + (ODMath.CosDeg(fphase) * frad));
+            string tag = "ai:fleet:" + m_NextDroneNum.ToString();
+            ODDroneFlight fd = LaunchDrone(startP, tag, tag, "hover", false, ftier);
+            if (fd)
+            {
+                fd.hoverAbsY = anchorP[1] + cmd.y;
+                fd.fleetAnchorPlainId = cmd.owner;
+                fd.orbitRadius = frad;
+                fd.orbitHeightOff = cmd.y;
+                fd.orbitPhaseDeg = fphase;
+                fd.orbitSpeedDeg = 10.0;
+                fd.mode = "fleet_orbit";
+                fd.lastResult = "flying in fleet formation";
+                m_LastBridgeResult = "spawned fleet member " + fd.id + " (" + ftier + ")";
+                ExportState();
+            }
+        }
+        else if (cmd.action == "camera_orbit")
+        {
+            m_CamYawOff = cmd.yawRate;
+            if (cmd.value >= 4.0 && cmd.value <= 60.0)
+                m_CamDist = cmd.value;
+            m_CamHeight = ODMath.ClampFloat(cmd.y, -6.0, 25.0);
+            m_LastBridgeResult = "camera orbit updated";
+        }
+        else if (cmd.action == "despawn_mount")
+        {
+            if (cmd.droneId == "all" || cmd.droneId == "")
+            {
+                for (int di = m_Mounts.Count() - 1; di >= 0; di--)
+                {
+                    ODRidableMount dm0 = m_Mounts.Get(di);
+                    if (dm0)
+                        dm0.DeleteParts();
+                    m_Mounts.Remove(di);
+                }
+            }
+            else
+            {
+                for (int dj = m_Mounts.Count() - 1; dj >= 0; dj--)
+                {
+                    ODRidableMount dm1 = m_Mounts.Get(dj);
+                    if (dm1 && dm1.id == cmd.droneId)
+                    {
+                        dm1.DeleteParts();
+                        m_Mounts.Remove(dj);
+                    }
+                }
+            }
+            m_LastBridgeResult = "despawned mount(s) " + cmd.droneId;
+        }
+        else if (cmd.action == "spawn_mount")
+        {
+            ODRidableMount sm = SpawnRidableMount(Vector(cmd.x, 0.0, cmd.z), cmd.y);
+            if (sm)
+                m_LastBridgeResult = "spawned 8-blade mount " + sm.id;
+        }
+        else if (cmd.action == "mount")
+        {
+            ODRidableMount mm = FindMountById(cmd.droneId);
+            PlayerBase riderPb = FindHumanByPlainId(cmd.owner);
+            if (mm && riderPb)
+            {
+                if (m_HoldEnabled && m_HoldPlainId == cmd.owner)
+                    m_HoldEnabled = false;
+                mm.riderPlainId = cmd.owner;
+                if (cmd.yawRate != 0.0)
+                    mm.yaw = cmd.yawRate;
+                mm.mode = "takeoff";
+                mm.targetY = mm.pos[1] + 4.5;
+                if (cmd.value > 0.5)
+                    mm.targetY = cmd.value;
+                mm.lastResult = "mounted player; 8 rotors spinning up for takeoff";
+                m_LastBridgeResult = "mounted rider on " + mm.id;
+                Print("[DayZOpenDrone] " + m_LastBridgeResult + " targetY=" + mm.targetY.ToString());
+            }
+            else
+            {
+                m_LastBridgeResult = "mount or rider not found for mount action";
+            }
+        }
+        else if (cmd.action == "ride_move")
+        {
+            ODRidableMount rm = FindMountById(cmd.droneId);
+            if (rm)
+            {
+                float rdur = cmd.value;
+                if (rdur <= 0.0)
+                    rdur = 3.0;
+                ApplyMountMove(rm, cmd.fwd, cmd.strafe, cmd.climb, cmd.yawRate, rdur);
+                m_LastBridgeResult = "mount manual move started";
+            }
+        }
+        else if (cmd.action == "ride_hover")
+        {
+            ODRidableMount hm = FindMountById(cmd.droneId);
+            if (hm)
+            {
+                hm.mode = "hover";
+                hm.hoverY = hm.pos[1];
+                hm.lastResult = "holding hover beside rider";
+                m_LastBridgeResult = hm.lastResult;
+            }
+        }
+        else if (cmd.action == "dismount")
+        {
+            ODRidableMount dm = FindMountById(cmd.droneId);
+            if (!dm)
+                dm = FindMountByRider(cmd.owner);
+            if (dm)
+                DismountMount(dm);
+            m_LastBridgeResult = "dismounted";
+        }
+        else if (cmd.action == "clear_sky")
+        {
+            m_ClearSkyEnabled = true;
+            m_ClearSkyHour = cmd.value;
+            if (m_ClearSkyHour < 1.0 || m_ClearSkyHour > 23.0)
+                m_ClearSkyHour = 15.4;
+            SetClearSky(m_ClearSkyHour);
+            m_LastBridgeResult = "clear sky set";
+        }
+        else if (cmd.action == "set_chase_cam")
+        {
+            m_SpectatorPlainId = cmd.owner;
+            m_ChaseCamEnabled = cmd.param != "off";
+            m_ChaseMountId = cmd.droneId;
+            if (cmd.yawRate != 0.0)
+                m_ChaseCamYaw = cmd.yawRate;
+            m_LastBridgeResult = "chase cam set enabled=" + m_ChaseCamEnabled.ToString() + " mount=" + m_ChaseMountId;
+            if (!m_ChaseCamEnabled && cmd.owner != "")
+            {
+                PlayerBase csp = FindHumanByPlainId(cmd.owner);
+                if (csp)
+                    SendIdleStatusToPlayer(csp);
+            }
+        }
+        else if (cmd.action == "teleport_roof")
+        {
+            PlayerBase tpP = FindHumanByPlainId(cmd.owner);
+            if (!tpP)
+            {
+                array<Man> tmps = new array<Man>();
+                GetGame().GetPlayers(tmps);
+                if (tmps.Count() > 0)
+                    tpP = PlayerBase.Cast(tmps.Get(0));
+            }
+            vector sc = Vector(cmd.x, 0.0, cmd.z);
+            if (sc[0] == 0.0 && sc[2] == 0.0)
+                sc = Vector(7000.0, 0.0, 3000.0);
+            TeleportPlayerToRoof(tpP, cmd.param, sc, cmd.value, cmd.yawRate);
+        }
+        else if (cmd.action == "bind_ai_owner")
+        {
+            if (cmd.owner != "" && cmd.param != "")
+                m_AiOwnerBind.Set(cmd.owner, cmd.param);
+            m_LastBridgeResult = "bound AI tag " + cmd.owner + " to player " + cmd.param;
         }
         else if (cmd.action == "set_spectator")
         {
@@ -1394,6 +2219,7 @@ class ODDroneManager
             else if (cmd.action == "despawn")
             {
                 m_LastBridgeResult = "despawned drone " + target.id;
+                target.DeleteRotorVisuals();
                 if (target.entity)
                     GetGame().ObjectDelete(target.entity);
                 target.entity = null;
@@ -1443,6 +2269,15 @@ class ODDroneManager
                     target.targetPos = Vector(cmd.x, gy, cmd.z);
                     target.mode = "goto";
                     m_LastBridgeResult = "goto waypoint set";
+                }
+                else if (cmd.action == "return_land")
+                {
+                    if (cmd.x != 0.0 || cmd.z != 0.0)
+                        target.targetPos = Vector(cmd.x, GetGame().SurfaceY(cmd.x, cmd.z), cmd.z);
+                    target.despawnOnLand = false;
+                    target.mode = "return_land";
+                    target.lastResult = "returning to owner position to land";
+                    m_LastBridgeResult = target.lastResult;
                 }
                 else if (cmd.action == "load_payload")
                 {
@@ -1526,6 +2361,24 @@ class ODDroneManager
             gearBatch.players.Insert(entry);
         }
         JsonFileLoader<ODPilotGearBatch>.JsonSaveFile(ODConfigData.ConfigDir() + "/pilot_gear.json", gearBatch);
+
+        ODMountStateList msList = new ODMountStateList();
+        for (int mi = 0; mi < m_Mounts.Count(); mi++)
+        {
+            ODRidableMount mm2 = m_Mounts.Get(mi);
+            if (!mm2)
+                continue;
+            msList.ids.Insert(mm2.id);
+            msList.modes.Insert(mm2.mode);
+            msList.riders.Insert(mm2.riderPlainId);
+            msList.xs.Insert(Math.Round(mm2.pos[0] * 10.0) / 10.0);
+            msList.ys.Insert(Math.Round(mm2.pos[1] * 10.0) / 10.0);
+            msList.zs.Insert(Math.Round(mm2.pos[2] * 10.0) / 10.0);
+            msList.yaws.Insert(Math.Round(mm2.yaw * 10.0) / 10.0);
+            msList.results.Insert(mm2.lastResult);
+        }
+        msList.count = msList.ids.Count();
+        JsonFileLoader<ODMountStateList>.JsonSaveFile(ODConfigData.ConfigDir() + "/mounts.json", msList);
     }
 }
 

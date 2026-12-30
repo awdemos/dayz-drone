@@ -70,6 +70,10 @@ class ODStatusParam : Param
     bool controlOk = false;
     string blockReason = "";
     bool spectate = false;
+    bool chaseCam = false;
+    float camYawOff = 0.0;
+    float camDist = 22.0;
+    float camHeight = 4.0;
 
     void ODStatusParam()
     {
@@ -115,7 +119,15 @@ class ODStatusParam : Param
             return false;
         if (!ctx.Write(blockReason))
             return false;
-        return ctx.Write(spectate);
+        if (!ctx.Write(spectate))
+            return false;
+        if (!ctx.Write(chaseCam))
+            return false;
+        if (!ctx.Write(camYawOff))
+            return false;
+        if (!ctx.Write(camDist))
+            return false;
+        return ctx.Write(camHeight);
     }
 
     override bool Deserializer(Serializer ctx)
@@ -158,6 +170,14 @@ class ODStatusParam : Param
             return false;
         if (!ctx.Read(blockReason))
             return false;
-        return ctx.Read(spectate);
+        if (!ctx.Read(spectate))
+            return false;
+        if (!ctx.Read(chaseCam))
+            return false;
+        if (!ctx.Read(camYawOff))
+            return false;
+        if (!ctx.Read(camDist))
+            return false;
+        return ctx.Read(camHeight);
     }
 }

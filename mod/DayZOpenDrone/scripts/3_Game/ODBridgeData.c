@@ -57,3 +57,25 @@ class ODPilotGearBatch
     float serverTimeMs = 0.0;
     ref array<ref ODPilotGearEntry> players = new array<ref ODPilotGearEntry>();
 }
+
+class ODOHotelList
+{
+    int count = 0;
+    ref array<string> classes = new array<string>();
+    ref array<float> xs = new array<float>();
+    ref array<float> ys = new array<float>();
+    ref array<float> zs = new array<float>();
+}
+
+class ODMountStateList
+{
+    int count = 0;
+    ref array<string> ids = new array<string>();
+    ref array<string> modes = new array<string>();
+    ref array<string> riders = new array<string>();
+    ref array<float> xs = new array<float>();
+    ref array<float> ys = new array<float>();
+    ref array<float> zs = new array<float>();
+    ref array<float> yaws = new array<float>();
+    ref array<string> results = new array<string>();
+}

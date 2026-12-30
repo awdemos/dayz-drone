@@ -28,6 +28,17 @@ class ODClientController
     protected int m_DMortarMax = 0;
     protected bool m_DControlOk = false;
     protected bool m_DSpectate = false;
+    protected bool m_DChaseCam = false;
+    protected bool m_SmoothCamInit = false;
+    protected float m_DYawOffT = 0.0;
+    protected float m_DDistT = 24.0;
+    protected float m_DHeightT = 4.0;
+    protected float m_SmX = 0.0;
+    protected float m_SmY = 0.0;
+    protected float m_SmZ = 0.0;
+    protected float m_SmYawOff = 0.0;
+    protected float m_SmDist = 24.0;
+    protected float m_SmHeight = 4.0;
     protected string m_DBlockReason = "";
     protected string m_DMode = "";
     protected string m_DId = "";
@@ -108,6 +119,11 @@ class ODClientController
         m_HeadsetBattPct = st.headsetBattPct;
         m_DControlOk = st.controlOk;
         m_DSpectate = st.spectate;
+        m_DChaseCam = st.chaseCam;
+        m_DYawOffT = st.camYawOff;
+        if (st.camDist > 0.5)
+            m_DDistT = st.camDist;
+        m_DHeightT = st.camHeight;
         m_DBlockReason = st.blockReason;
         if (st.tier != "")
             m_LocalTier = st.tier;
@@ -287,20 +303,57 @@ class ODClientController
         m_PrevN = nowN;
         m_PrevT = nowT;
 
+        if (!m_DChaseCam)
+            m_SmoothCamInit = false;
         if (m_DSpectate)
         {
             if (freshStatus && m_DId != "" && m_DMode != "")
             {
                 if (!m_FpvActive)
                     SetFpv(true);
-                else
+                if (m_AppliedCamMode != "day")
+                    ApplyCameraPayload("day");
+                if (m_FpvCam)
                 {
-                    if (m_DCamMode != m_AppliedCamMode)
-                        ApplyCameraPayload(m_DCamMode);
-                    if (m_FpvCam)
+                    if (m_DChaseCam)
+                    {
+                        float aLerp = ODMath.ClampFloat(timeslice * 10.0, 0.0, 1.0);
+                        if (!m_SmoothCamInit)
+                        {
+                            m_SmX = m_Dx;
+                            m_SmY = m_Dy + 0.9;
+                            m_SmZ = m_Dz;
+                            m_SmYawOff = m_DYawOffT;
+                            m_SmDist = m_DDistT;
+                            m_SmHeight = m_DHeightT;
+                            m_SmoothCamInit = true;
+                        }
+                        else
+                        {
+                            m_SmX = m_SmX + ((m_Dx - m_SmX) * aLerp);
+                            m_SmY = m_SmY + (((m_Dy + 0.9) - m_SmY) * aLerp);
+                            m_SmZ = m_SmZ + ((m_Dz - m_SmZ) * aLerp);
+                            m_SmYawOff = m_SmYawOff + ((m_DYawOffT - m_SmYawOff) * aLerp);
+                            m_SmDist = m_SmDist + ((m_DDistT - m_SmDist) * aLerp);
+                            m_SmHeight = m_SmHeight + ((m_DHeightT - m_SmHeight) * aLerp);
+                        }
+                        vector targetP = Vector(m_SmX, m_SmY, m_SmZ);
+                        float viewYaw = m_DYaw + m_SmYawOff;
+                        vector cFwd = Vector(ODMath.SinDeg(viewYaw), 0.0, ODMath.CosDeg(viewYaw));
+                        vector camP = Vector(targetP[0] - (cFwd[0] * m_SmDist), targetP[1] + m_SmHeight, targetP[2] - (cFwd[2] * m_SmDist));
+                        vector lookDelta = Vector(targetP[0] - camP[0], targetP[1] - camP[1], targetP[2] - camP[2]);
+                        float horizLen = Math.Sqrt((lookDelta[0] * lookDelta[0]) + (lookDelta[2] * lookDelta[2]));
+                        float lookYaw = Math.Atan2(lookDelta[0], lookDelta[2]) * Math.RAD2DEG;
+                        float lookPitch = Math.Atan2(lookDelta[1], horizLen) * Math.RAD2DEG;
+                        m_FpvCam.SetPosition(camP);
+                        m_FpvCam.SetOrientation(Vector(lookYaw, lookPitch, 0.0));
+                        m_FpvCam.SetFOV(1.2);
+                    }
+                    else
                     {
                         m_FpvCam.SetPosition(FpvPosition());
                         m_FpvCam.SetOrientation(Vector(m_DYaw, -12.0, 0.0));
+                        m_FpvCam.SetFOV(1.15);
                     }
                 }
             }
@@ -311,7 +364,7 @@ class ODClientController
         }
         else if (m_FpvActive)
         {
-            if (!controlReady || m_DMode == "landed" || m_DMode == "")
+            if (!controlReady || m_DId == "" || m_DMode == "landed" || m_DMode == "")
             {
                 SetFpv(false);
             }
@@ -327,7 +380,7 @@ class ODClientController
             }
         }
 
-        bool showHud = holding || headsetWorn || m_FpvActive || m_DSpectate;
+        bool showHud = (holding || headsetWorn || m_FpvActive || m_DSpectate) && !m_DChaseCam;
         string camTxt = m_DCamMode;
         camTxt.ToUpper();
         string l0 = "DRONE CONTROLLER - next: " + ODDroneSpec.LabelForTier(m_LocalTier);
@@ -389,6 +442,8 @@ modded class MissionGameplay
     override void OnUpdate(float timeslice)
     {
         super.OnUpdate(timeslice);
+        if (m_DebugMonitor)
+            m_DebugMonitor.Hide();
         ODClientController.Get().OnFrame(timeslice);
     }
 }

@@ -216,6 +216,11 @@ class DroneBridgeClient:
     ) -> dict[str, Any]:
         return self.send("deploy_human", owner=plain_id, param=tier, x=x, z=z)
 
+    def return_land(
+        self, drone_id: str = "", owner: str = "", x: float = 0.0, z: float = 0.0
+    ) -> dict[str, Any]:
+        return self.send("return_land", drone_id=drone_id, owner=owner, x=x, z=z)
+
     def drop_mortar(self, drone_id: str = "", owner: str = "") -> dict[str, Any]:
         return self.send("drop_mortar", drone_id=drone_id, owner=owner)
 
