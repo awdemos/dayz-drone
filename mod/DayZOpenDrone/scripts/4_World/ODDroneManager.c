@@ -87,7 +87,16 @@ class ODDroneManager
     {
         if (droneId != "")
             return FindDroneById(droneId);
-        return FindDroneForOwner(ownerTag);
+        ODDroneFlight active = FindDroneForOwner(ownerTag);
+        if (active)
+            return active;
+        for (int i = m_Drones.Count() - 1; i >= 0; i--)
+        {
+            ODDroneFlight d = m_Drones.Get(i);
+            if (d && d.pilotId == ownerTag)
+                return d;
+        }
+        return null;
     }
 
     string GetSelectedTier(string ownerTag)
@@ -158,6 +167,83 @@ class ODDroneManager
         m_Drones.Insert(d);
         Print("[DayZOpenDrone] Launched " + droneId + " (" + d.droneClass + ", scale " + scale.ToString() + ", mortars " + d.mortarCount.ToString() + ") for " + pilotName + " at " + sp.ToString());
         return d;
+    }
+
+    ODDroneFlight SpawnParkedDrone(vector pos, string tierIn)
+    {
+        string tier = ODDroneSpec.NormalizeTier(tierIn);
+        string className = ODDroneSpec.ClassForTier(tier);
+        float scale = ODDroneSpec.ScaleFor(tier);
+        string droneId = "odrone_" + m_NextDroneNum.ToString();
+        m_NextDroneNum = m_NextDroneNum + 1;
+
+        float sy = GetGame().SurfaceY(pos[0], pos[2]);
+        vector sp = Vector(pos[0], sy + 0.35, pos[2]);
+        EntityAI ent = EntityAI.Cast(GetGame().CreateObject(className, sp, false, true));
+        if (!ent)
+        {
+            m_LastBridgeResult = "spawn_drone failed to create " + className;
+            return null;
+        }
+        ent.SetScale(scale);
+        ent.SetPosition(sp);
+        ent.SetDirection(Vector(0, 0, 1));
+
+        ODDroneFlight d = new ODDroneFlight();
+        d.Init(droneId, "", "unclaimed", sp);
+        ApplySpecToDrone(d, tier);
+        d.entity = ent;
+        d.isHumanPilot = false;
+        d.mode = "landed";
+        d.landedAtMs = 0.0;
+        d.despawnOnLand = false;
+        d.targetAltAgl = 8.0;
+        d.lastResult = "parked on ground; unclaimed";
+        m_Drones.Insert(d);
+        Print("[DayZOpenDrone] Spawned parked drone " + droneId + " (" + d.droneClass + ") at " + sp.ToString());
+        return d;
+    }
+
+    ODDroneFlight ClaimNearbyParked(string ownerTag, vector center, float radius)
+    {
+        string owner = ownerTag;
+        if (owner == "")
+            owner = "ai:drone";
+        float r = radius;
+        if (r < 2.0)
+            r = 40.0;
+        ODDroneFlight best = null;
+        float bestDist = r;
+        for (int i = 0; i < m_Drones.Count(); i++)
+        {
+            ODDroneFlight d = m_Drones.Get(i);
+            if (!d || !d.entity || d.pilotId != "")
+                continue;
+            float dist = ODMath.Dist2D(d.entity.GetPosition(), center);
+            if (dist <= bestDist)
+            {
+                bestDist = dist;
+                best = d;
+            }
+        }
+        if (!best)
+        {
+            m_LastBridgeResult = "no unclaimed parked drone within " + r.ToString() + "m of " + center.ToString();
+            Print("[DayZOpenDrone] Claim failed for " + owner + ": " + m_LastBridgeResult);
+            return null;
+        }
+        best.pilotId = owner;
+        best.pilotName = owner;
+        best.isHumanPilot = false;
+        best.mode = "takeoff";
+        best.targetAltAgl = 8.0;
+        best.despawnOnLand = false;
+        best.landedAtMs = 0.0;
+        vector bp = best.entity.GetPosition();
+        best.launchPos = Vector(bp[0], GetGame().SurfaceY(bp[0], bp[2]), bp[2]);
+        best.lastResult = "claimed by " + owner + " from ground; taking off";
+        Print("[DayZOpenDrone] " + owner + " claimed parked drone " + best.id + " at distance " + bestDist.ToString() + "m");
+        return best;
     }
 
     PlayerBase FindHumanByPlainId(string plainId)
@@ -1120,6 +1206,35 @@ class ODDroneManager
                 m_LastBridgeResult = "deploy_ai failed";
             }
         }
+        else if (cmd.action == "spawn_drone")
+        {
+            float sx = cmd.x;
+            float sz = cmd.z;
+            if (sx == 0.0 && sz == 0.0)
+            {
+                sx = 10640.0;
+                sz = 2420.0;
+            }
+            string stier = cmd.param;
+            if (stier == "")
+                stier = "recon";
+            ODDroneFlight sd = SpawnParkedDrone(Vector(sx, 0.0, sz), stier);
+            if (sd)
+                m_LastBridgeResult = "spawned parked " + sd.tier + " drone " + sd.id + " at <" + sd.entity.GetPosition().ToString() + ">";
+        }
+        else if (cmd.action == "claim_nearby")
+        {
+            vector cc = Vector(cmd.x, 0.0, cmd.z);
+            PlayerBase hpc = FindHumanByPlainId(cmd.owner);
+            if (cc[0] == 0.0 && cc[2] == 0.0 && hpc)
+                cc = hpc.GetPosition();
+            ODDroneFlight claimed = ClaimNearbyParked(cmd.owner, cc, cmd.value);
+            if (claimed)
+            {
+                m_LastBridgeResult = "claimed drone " + claimed.id + " (" + claimed.tier + ") for " + cmd.owner;
+                SendPilotStatus(claimed);
+            }
+        }
         else if (cmd.action == "deploy_human")
         {
             PlayerBase hp = FindHumanByPlainId(cmd.owner);
@@ -1203,10 +1318,43 @@ class ODDroneManager
             {
                 m_LastBridgeResult = "no matching drone for command " + cmd.action;
             }
+            else if (cmd.action == "despawn")
+            {
+                m_LastBridgeResult = "despawned drone " + target.id;
+                if (target.entity)
+                    GetGame().ObjectDelete(target.entity);
+                target.entity = null;
+                for (int ri = 0; ri < m_Drones.Count(); ri++)
+                {
+                    if (m_Drones.Get(ri) == target)
+                    {
+                        m_Drones.Remove(ri);
+                        break;
+                    }
+                }
+            }
             else
             {
+                if (target.isHumanPilot && cmd.action != "land" && cmd.action != "hover" && cmd.action != "rtl")
+                {
+                    PlayerBase hOwner = FindHumanByPlainId(target.pilotId);
+                    string hbWhy = "";
+                    if (!CanPilotHuman(hOwner, hbWhy))
+                    {
+                        target.lastResult = "control blocked: " + hbWhy;
+                        m_LastBridgeResult = target.lastResult;
+                        ExportState();
+                        return;
+                    }
+                }
                 if (cmd.action == "move")
                 {
+                    if (target.mode == "landed")
+                    {
+                        target.mode = "takeoff";
+                        target.targetAltAgl = 8.0;
+                        target.despawnOnLand = false;
+                    }
                     float dur = cmd.value;
                     if (dur <= 0.0)
                         dur = 3.0;
@@ -1273,6 +1421,7 @@ class ODDroneManager
         }
         batch.count = batch.ids.Count();
         batch.bridgeSeq = m_LastBridgeSeq;
+        batch.lastBridgeResult = m_LastBridgeResult;
         batch.moveTicks = m_TickCount;
         batch.serverTimeMs = GetGame().GetTime();
         JsonFileLoader<ODBatchDroneState>.JsonSaveFile(ODConfigData.ConfigDir() + "/drone_state.json", batch);

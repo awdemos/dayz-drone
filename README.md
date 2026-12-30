@@ -163,7 +163,7 @@ Both items appear in `types.xml` for loot spawning (`OD_DroneController`, `OD_Dr
   - `Ctrl batt` and `Headset batt` percentages (or `missing`)
   - `LOCKED: <reason>` when control is blocked (for example `LOCKED: Headset battery dead` or `LOCKED: Hold controller in hands`), or live mode and camera mode when ready
 - Replacing a battery or re-equipping gear restores `controlOk` on the next status push (under a second); the hovering drone can then be flown or recalled again without losing it.
-- Pure AI drones launched over the bridge (`deploy_ai` with an `ai:` tag) do not need human gear items. Bridge `deploy_human` launches a human-owned drone which then obeys the human control lockouts.
+- Pure AI drones launched over the bridge (`deploy_ai` or claimed via `claim_nearby` with an `ai:` tag) fly via server autopilot and do not need human gear items. Human-owned drones (`deploy_human`, `isHumanPilot = true`) enforce `CanPilotHuman` on bridge control commands too (`move`, `goto`, `drop_mortar`, etc. are refused with `lastResult = "control blocked: <reason>"` unless controller and headset with charged batteries are equipped; `land`, `hover`, and `rtl` stay allowed for safety). Bridge `ResolveTargetDrone` targets active owned drones first and falls back to a landed owned drone so bridge `takeoff`, `goto`, or `move` (auto-takes off to 8m AGL from `landed`) can relaunch it.
 
 ### Gear and battery bridge administration
 
@@ -237,13 +237,16 @@ Files:
 - `drone_cmd.json` (input, atomic replace): one `ODBridgeCommand` object per write with monotonically increasing `seq`:
   - Single-slot mailbox: each command is a single JSON object that stays on disk until replaced. Always wait for `bridgeSeq` ack (the SDK `send` does this) before sending the next command; do not send commands while the server main thread is blocked during startup CE initialization.
   - Fields: `seq` (int), `owner` (string: pilot plainId for humans, or any logical tag like `"ai:scout1"` for AI drones), `action` (string), `droneId` (string, optional specific drone ID), `param` (string), `x`, `y`, `z` (floats), `value` (float), `fwd`, `strafe`, `climb`, `yawRate` (floats, -1..1).
-- `drone_state.json` (output, written every `exportIntervalSec`): flat parallel arrays `ids`, `pilots`, `modes`, `x`, `y`, `z`, `altAgl`, `yaw`, `battery`, `speed`, `lastResult`, `classes` (tier), `camModes`, `mortars`, `mortarMax`, plus `count`, `bridgeSeq` (ack of last processed command), `moveTicks`, `serverTimeMs`.
+- `drone_state.json` (output, written every `exportIntervalSec`): flat parallel arrays `ids`, `pilots`, `modes`, `x`, `y`, `z`, `altAgl`, `yaw`, `battery`, `speed`, `lastResult`, `classes` (tier), `camModes`, `mortars`, `mortarMax`, plus `count`, `bridgeSeq` (ack of last processed command), `moveTicks`, `serverTimeMs`, `lastBridgeResult` (last bridge command outcome for AI feedback).
 
 ### Supported bridge actions
 
 | Action | Targeting | Extra fields | Result |
 |---|---|---|---|
 | `deploy_ai` | `owner` = AI tag (`"ai:Ember"`) | `x`, `z` spawn coords, `value` = cruise AGL, `param` = optional tier (`tiny`/`recon`/`heavy`/`babayaga`) | Spawns and launches an AI-owned drone of that tier in `takeoff` to cruise altitude |
+| `spawn_drone` | none (`pilot` empty) | `x`, `z` ground coords, `param` = tier | Spawns a **parked physical drone entity on the ground** in `landed` mode, unclaimed, with a full mortar rack |
+| `claim_nearby` | `owner` = AI tag (or human plainId) | `x`, `z` search center, `value` = radius meters (default 40m) | Claims the nearest unclaimed parked drone within radius, assigns it to `owner`, and takes off to 8m AGL |
+| `despawn` | `droneId` or `owner` | none | Deletes a managed drone entity and removes it from the manager |
 | `deploy_human` | `owner` = human plainId | `param` = tier | Launches the given tier for a connected human pilot |
 | `set_class` | `owner` = pilot plainId | `param` = tier | Sets pilot's next `R` deploy class |
 | `give_controller` | `owner` = human plainId | none | Puts an `OD_DroneController` into the player's hands (spawns a ground copy of any currently held item and clears hands first) |
@@ -354,6 +357,24 @@ Tested live on the local Linux server and Frost client:
 - Killing controller battery produced `Controller battery dead`; holding `W` for 2.5s moved the drone `0.0m` (coordinates unchanged before and after).
 - Restoring both batteries returned `controlOk: 1`, and pressing `R` landed and despawned the drone cleanly (`[]` remaining for pilot).
 - Also fixed Enforce `Formula too complex` compile failure when extending `ODStatusParam` `Serialize`/`Deserializer` `&&` chains past ~16 terms (now per-field `if (!ctx.Write(x)) return false;` statements, plus a `COMPLEX_FORMULA` check in `tools/validate_enforce.py`).
+
+## LLM AI playtest: Frost claims and flies a pre-spawned drone (2026-12-30)
+
+Integrated into `awdemos/dayz-ai-puppet` (`live/bridge.py`, `live/planner.py`, `live/supervisor.py`): the LLM planner's `drone` action writes directly to `drone_cmd.json`, and `drone_state.json` is summarized into the planner's `state.drone` observation (`parked_nearby` unclaimed drones with distance and position, `mine` owned drones with mode/AGL/mortars/camera/result, and `last_bridge_result`). `LivePlanner` also loads mission goals from `agent_goal.json`.
+
+Full trace artifact: `docs/playtest-ai-drone.json`. In a live run on this server:
+- Spawned one unclaimed `heavy` drone `odrone_1` physically on the ground at `(13054.0, 4743.5)` in front of Frost (7m ahead).
+- Set a temporary mission goal in `agent_goal.json`, restored afterwards; no direct bridge calls were made by the test harness during the mission except spawning the initial parked drone. Every flight decision below came from Frost's own LLM (`ThinkingCap-Qwen4-35B-A3B` on Mac Studio):
+
+| Offset | LLM `drone` action | Resulting server state for `odrone_1` (same entity ID throughout) |
+|---|---|---|
+| +4s | `{"op": "claim"}` | Claimed `odrone_1` at distance 6.16m; `mode=takeoff`, then `hover` at 7.9m AGL |
+| +16s | `{"op": "goto", "heading_bearing": 154, "distance": 70}` | Flew `goto` waypoint across terrain (AGL 15.8m en route) |
+| +24s | `{"op": "move", "forward": 0.8, "duration": 4}` | Manual forward flight segment, settled to hover at 15.4m AGL |
+| +32s | `{"op": "camera", "mode": "thermal"}` | Camera pod set to `thermal` |
+| +40s | `{"op": "land"}` | Descended 15.4m -> 6.7m -> 0.2m AGL, reached `landed` at +48s (`landed safely`) |
+
+Summary: `claimed_same_id: true`, max horizontal displacement **63.2m** from ground spawn, max AGL **15.8m**, camera modes `["day", "thermal"]`, final mode `landed`, **5 LLM-chosen drone actions in 48 seconds**, zero script errors.
 
 ## Known limitations
 

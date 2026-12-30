@@ -1,0 +1,197 @@
+{
+  "parked": {
+    "id": "odrone_1",
+    "x": 13054.0,
+    "y": 144.10000610351562,
+    "z": 4743.5,
+    "tier": "heavy",
+    "mode": "landed",
+    "mortars": 4,
+    "spawnCenter": [
+      13054.01,
+      4743.54
+    ]
+  },
+  "llm_drone_actions": [
+    {
+      "t": 4.0,
+      "ts": 1798659687.28,
+      "params": {
+        "op": "claim"
+      }
+    },
+    {
+      "t": 16.0,
+      "ts": 1798659697.92,
+      "params": {
+        "op": "goto",
+        "heading_bearing": 154,
+        "distance": 70
+      }
+    },
+    {
+      "t": 24.0,
+      "ts": 1798659706.79,
+      "params": {
+        "op": "move",
+        "forward": 0.8,
+        "duration": 4
+      }
+    },
+    {
+      "t": 32.0,
+      "ts": 1798659715.79,
+      "params": {
+        "op": "camera",
+        "mode": "thermal"
+      }
+    },
+    {
+      "t": 40.0,
+      "ts": 1798659724.79,
+      "params": {
+        "op": "land"
+      }
+    }
+  ],
+  "timeline": [
+    {
+      "mode": "takeoff",
+      "pilot": "ai:Frost",
+      "x": 13054.0,
+      "y": 149.2,
+      "z": 4743.5,
+      "agl": 5.4,
+      "cam": "day",
+      "mortars": 4,
+      "result": "claimed by ai:Frost from ground; taking off",
+      "t": 4.0
+    },
+    {
+      "mode": "hover",
+      "pilot": "ai:Frost",
+      "x": 13054.0,
+      "y": 151.7,
+      "z": 4743.5,
+      "agl": 7.9,
+      "cam": "day",
+      "mortars": 4,
+      "result": "hovering at cruise altitude",
+      "t": 8.0
+    },
+    {
+      "mode": "goto",
+      "pilot": "ai:Frost",
+      "x": 13058.5,
+      "y": 161.4,
+      "z": 4720.9,
+      "agl": 15.8,
+      "cam": "day",
+      "mortars": 4,
+      "result": "hovering at cruise altitude",
+      "t": 16.0
+    },
+    {
+      "mode": "goto",
+      "pilot": "ai:Frost",
+      "x": 13066.3,
+      "y": 162.5,
+      "z": 4681.5,
+      "agl": 10.3,
+      "cam": "day",
+      "mortars": 4,
+      "result": "hovering at cruise altitude",
+      "t": 20.0
+    },
+    {
+      "mode": "fly",
+      "pilot": "ai:Frost",
+      "x": 13067.3,
+      "y": 162.5,
+      "z": 4687.2,
+      "agl": 11.1,
+      "cam": "day",
+      "mortars": 4,
+      "result": "arrived at waypoint; hovering",
+      "t": 24.0
+    },
+    {
+      "mode": "hover",
+      "pilot": "ai:Frost",
+      "x": 13067.3,
+      "y": 162.5,
+      "z": 4708.8,
+      "agl": 15.4,
+      "cam": "day",
+      "mortars": 4,
+      "result": "arrived at waypoint; hovering",
+      "t": 28.0
+    },
+    {
+      "mode": "hover",
+      "pilot": "ai:Frost",
+      "x": 13067.3,
+      "y": 162.5,
+      "z": 4708.8,
+      "agl": 15.4,
+      "cam": "thermal",
+      "mortars": 4,
+      "result": "camera pod set to thermal",
+      "t": 32.0
+    },
+    {
+      "mode": "land",
+      "pilot": "ai:Frost",
+      "x": 13067.3,
+      "y": 162.5,
+      "z": 4708.8,
+      "agl": 15.4,
+      "cam": "thermal",
+      "mortars": 4,
+      "result": "landing",
+      "t": 40.0
+    },
+    {
+      "mode": "land",
+      "pilot": "ai:Frost",
+      "x": 13067.3,
+      "y": 153.9,
+      "z": 4708.8,
+      "agl": 6.7,
+      "cam": "thermal",
+      "mortars": 4,
+      "result": "landing",
+      "t": 44.0
+    },
+    {
+      "mode": "landed",
+      "pilot": "ai:Frost",
+      "x": 13067.3,
+      "y": 147.4,
+      "z": 4708.8,
+      "agl": 0.2,
+      "cam": "thermal",
+      "mortars": 4,
+      "result": "landed safely; press R to relaunch",
+      "t": 48.0
+    }
+  ],
+  "summary": {
+    "parked_drone_id": "odrone_1",
+    "parked_spawn_pos": [
+      13054.0,
+      4743.5
+    ],
+    "claimed_same_id": true,
+    "max_horizontal_displacement_m": 63.2,
+    "max_agl_m": 15.8,
+    "camera_modes_seen": [
+      "day",
+      "thermal"
+    ],
+    "final_mode": "landed",
+    "landed_done": true,
+    "llm_drone_action_count": 5,
+    "duration_s": 48.0
+  }
+}

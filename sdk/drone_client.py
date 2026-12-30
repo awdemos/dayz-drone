@@ -161,6 +161,15 @@ class DroneBridgeClient:
             )
         return out
 
+    def state(self) -> dict[str, Any]:
+        return self._read_raw_state() or {}
+
+    def spawn_drone(self, tier: str, x: float, z: float) -> dict[str, Any]:
+        return self.send("spawn_drone", param=tier, x=x, z=z)
+
+    def claim_nearby(self, owner: str, x: float, z: float, radius: float = 40.0) -> dict[str, Any]:
+        return self.send("claim_nearby", owner=owner, x=x, z=z, value=radius)
+
     def pilot_gear(self) -> list[dict[str, Any]]:
         if not self.pilot_gear_path.exists():
             return []

@@ -20,6 +20,7 @@ class ODBatchDroneState
     int count = 0;
     int bridgeSeq = 0;
     int moveTicks = 0;
+    string lastBridgeResult = "";
     float serverTimeMs = 0.0;
     ref array<string> ids = new array<string>();
     ref array<string> pilots = new array<string>();
