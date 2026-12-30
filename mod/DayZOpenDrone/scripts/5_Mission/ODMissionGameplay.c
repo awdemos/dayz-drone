@@ -27,6 +27,7 @@ class ODClientController
     protected int m_DMortars = 0;
     protected int m_DMortarMax = 0;
     protected bool m_DControlOk = false;
+    protected bool m_DSpectate = false;
     protected string m_DBlockReason = "";
     protected string m_DMode = "";
     protected string m_DId = "";
@@ -106,6 +107,7 @@ class ODClientController
         m_CtrlBattPct = st.ctrlBattPct;
         m_HeadsetBattPct = st.headsetBattPct;
         m_DControlOk = st.controlOk;
+        m_DSpectate = st.spectate;
         m_DBlockReason = st.blockReason;
         if (st.tier != "")
             m_LocalTier = st.tier;
@@ -243,7 +245,7 @@ class ODClientController
         bool nowN = KeyState(KeyCode.KC_N) != 0;
         bool nowT = KeyState(KeyCode.KC_T) != 0;
 
-        if (controlReady && !uiBusy)
+        if (controlReady && !m_DSpectate && !uiBusy)
         {
             if (GetUApi().GetInputByID(UAReloadMagazine).LocalPress())
                 SendAction("toggle_deploy");
@@ -285,7 +287,29 @@ class ODClientController
         m_PrevN = nowN;
         m_PrevT = nowT;
 
-        if (m_FpvActive)
+        if (m_DSpectate)
+        {
+            if (freshStatus && m_DId != "" && m_DMode != "")
+            {
+                if (!m_FpvActive)
+                    SetFpv(true);
+                else
+                {
+                    if (m_DCamMode != m_AppliedCamMode)
+                        ApplyCameraPayload(m_DCamMode);
+                    if (m_FpvCam)
+                    {
+                        m_FpvCam.SetPosition(FpvPosition());
+                        m_FpvCam.SetOrientation(Vector(m_DYaw, -12.0, 0.0));
+                    }
+                }
+            }
+            else if (m_FpvActive)
+            {
+                SetFpv(false);
+            }
+        }
+        else if (m_FpvActive)
         {
             if (!controlReady || m_DMode == "landed" || m_DMode == "")
             {
@@ -303,16 +327,20 @@ class ODClientController
             }
         }
 
-        bool showHud = holding || headsetWorn || m_FpvActive;
+        bool showHud = holding || headsetWorn || m_FpvActive || m_DSpectate;
         string camTxt = m_DCamMode;
         camTxt.ToUpper();
         string l0 = "DRONE CONTROLLER - next: " + ODDroneSpec.LabelForTier(m_LocalTier);
         if (freshStatus && m_DId != "")
             l0 = "DAYZ DRONE [" + m_DId + "] " + m_DClassLabel;
+        if (m_DSpectate)
+            l0 = "WATCHING AI DRONE [" + m_DId + "] " + m_DClassLabel;
         string l1 = "Ctrl batt: " + PctText(m_CtrlBattPct) + "   Headset batt: " + PctText(m_HeadsetBattPct);
         string l2 = "Mode: " + m_DMode + "   CAM: " + camTxt;
         if (!freshStatus)
             l2 = "Linking gear telemetry...";
+        else if (m_DSpectate)
+            l2 = "Mode: " + m_DMode + "   CAM: " + camTxt;
         else if (!controlReady)
         {
             string why = m_DBlockReason;

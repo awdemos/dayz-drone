@@ -16,6 +16,10 @@ class ODDroneManager
     protected float m_LastBatteryMs = 0.0;
     protected float m_LastGearStatusMs = 0.0;
     protected float m_LastBlockLogMs = 0.0;
+    protected string m_SpectatorPlainId = "";
+    protected string m_SpectatorDroneId = "";
+    protected string m_SpectatorTarget = "auto";
+    protected float m_LastSpectatorIdleMs = 0.0;
     protected string m_LastBridgeResult = "idle";
 
     static ODDroneManager GetInstance()
@@ -936,6 +940,7 @@ class ODDroneManager
                 SendPilotStatus(d);
         }
         StepDrops(dt);
+        TickSpectator(nowMs);
     }
 
     void StepDrone(ODDroneFlight d, float dt, float nowMs)
@@ -1129,17 +1134,10 @@ class ODDroneManager
         }
     }
 
-    void SendPilotStatus(ODDroneFlight d)
+    void BuildStatusForDrone(ODDroneFlight d, ODStatusParam st)
     {
-        if (!d || !d.entity)
-            return;
-        PlayerBase pb = FindHumanByPlainId(d.pilotId);
-        if (!pb || !pb.GetIdentity())
-            return;
         vector p = d.entity.GetPosition();
         float sy = GetGame().SurfaceY(p[0], p[2]);
-
-        ODStatusParam st = new ODStatusParam();
         st.x = p[0];
         st.y = p[1];
         st.z = p[2];
@@ -1155,8 +1153,67 @@ class ODDroneManager
         st.mortarCount = d.mortarCount;
         st.mortarMax = d.mortarMax;
         st.bodyScale = d.bodyScale;
+    }
+
+    void SendPilotStatus(ODDroneFlight d)
+    {
+        if (!d || !d.entity)
+            return;
+        PlayerBase pb = FindHumanByPlainId(d.pilotId);
+        if (!pb || !pb.GetIdentity())
+            return;
+        ODStatusParam st = new ODStatusParam();
+        BuildStatusForDrone(d, st);
         FillGearOnStatus(pb, st);
         GetGame().RPCSingleParam(pb, OD_RPC_STATUS, st, false, pb.GetIdentity());
+    }
+
+    ODDroneFlight ResolveSpectatorDrone()
+    {
+        if (m_SpectatorDroneId != "")
+            return FindDroneById(m_SpectatorDroneId);
+        if (m_SpectatorTarget != "" && m_SpectatorTarget != "auto")
+        {
+            ODDroneFlight t = FindDroneForOwner(m_SpectatorTarget);
+            if (t)
+                return t;
+        }
+        for (int i = 0; i < m_Drones.Count(); i++)
+        {
+            ODDroneFlight d = m_Drones.Get(i);
+            if (!d || !d.entity)
+                continue;
+            if (d.pilotId.Length() >= 3 && d.pilotId.Substring(0, 3) == "ai:" && d.mode != "landed")
+                return d;
+        }
+        return null;
+    }
+
+    void TickSpectator(float nowMs)
+    {
+        if (m_SpectatorPlainId == "")
+            return;
+        if (ODMath.ModInt(m_TickCount, 2) != 0)
+            return;
+        PlayerBase sp = FindHumanByPlainId(m_SpectatorPlainId);
+        if (!sp || !sp.GetIdentity())
+            return;
+        ODDroneFlight target = ResolveSpectatorDrone();
+        if (target && target.entity)
+        {
+            ODStatusParam st = new ODStatusParam();
+            BuildStatusForDrone(target, st);
+            st.spectate = true;
+            st.controlOk = true;
+            st.blockReason = "";
+            st.spectate = true;
+            GetGame().RPCSingleParam(sp, OD_RPC_STATUS, st, false, sp.GetIdentity());
+        }
+        else if (nowMs - m_LastSpectatorIdleMs > 1200.0)
+        {
+            m_LastSpectatorIdleMs = nowMs;
+            SendIdleStatusToPlayer(sp);
+        }
     }
 
     void ReadBridgeCommand()
@@ -1250,6 +1307,22 @@ class ODDroneManager
             {
                 m_LastBridgeResult = "player not found for deploy_human";
             }
+        }
+        else if (cmd.action == "set_spectator")
+        {
+            string oldSpId = m_SpectatorPlainId;
+            m_SpectatorPlainId = cmd.owner;
+            m_SpectatorDroneId = cmd.droneId;
+            m_SpectatorTarget = cmd.param;
+            if (m_SpectatorTarget == "")
+                m_SpectatorTarget = "auto";
+            if (m_SpectatorPlainId == "" && oldSpId != "")
+            {
+                PlayerBase oldSp = FindHumanByPlainId(oldSpId);
+                if (oldSp)
+                    SendIdleStatusToPlayer(oldSp);
+            }
+            m_LastBridgeResult = "spectator configured for " + m_SpectatorPlainId + " target drone=" + m_SpectatorDroneId;
         }
         else if (cmd.action == "set_battery")
         {

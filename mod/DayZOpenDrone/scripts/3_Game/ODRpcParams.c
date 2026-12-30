@@ -69,6 +69,7 @@ class ODStatusParam : Param
     float headsetBattPct = -1.0;
     bool controlOk = false;
     string blockReason = "";
+    bool spectate = false;
 
     void ODStatusParam()
     {
@@ -112,7 +113,9 @@ class ODStatusParam : Param
             return false;
         if (!ctx.Write(controlOk))
             return false;
-        return ctx.Write(blockReason);
+        if (!ctx.Write(blockReason))
+            return false;
+        return ctx.Write(spectate);
     }
 
     override bool Deserializer(Serializer ctx)
@@ -153,6 +156,8 @@ class ODStatusParam : Param
             return false;
         if (!ctx.Read(controlOk))
             return false;
-        return ctx.Read(blockReason);
+        if (!ctx.Read(blockReason))
+            return false;
+        return ctx.Read(spectate);
     }
 }

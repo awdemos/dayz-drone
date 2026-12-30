@@ -247,6 +247,7 @@ Files:
 | `spawn_drone` | none (`pilot` empty) | `x`, `z` ground coords, `param` = tier | Spawns a **parked physical drone entity on the ground** in `landed` mode, unclaimed, with a full mortar rack |
 | `claim_nearby` | `owner` = AI tag (or human plainId) | `x`, `z` search center, `value` = radius meters (default 40m) | Claims the nearest unclaimed parked drone within radius, assigns it to `owner`, and takes off to 8m AGL |
 | `despawn` | `droneId` or `owner` | none | Deletes a managed drone entity and removes it from the manager |
+| `set_spectator` | `owner` = spectator human plainId (`""` disables) | `droneId` = specific drone ID to follow, or `param` = AI tag / `"auto"` | Streams that drone's live `ODStatusParam` (with `spectate = true`) to the spectator's client so their screen automatically renders the AI drone's FPV camera and camera pod view (`day`/`night`/`thermal`) and HUD without any keyboard input |
 | `deploy_human` | `owner` = human plainId | `param` = tier | Launches the given tier for a connected human pilot |
 | `set_class` | `owner` = pilot plainId | `param` = tier | Sets pilot's next `R` deploy class |
 | `give_controller` | `owner` = human plainId | none | Puts an `OD_DroneController` into the player's hands (spawns a ground copy of any currently held item and clears hands first) |
@@ -375,6 +376,31 @@ Full trace artifact: `docs/playtest-ai-drone.json`. In a live run on this server
 | +40s | `{"op": "land"}` | Descended 15.4m -> 6.7m -> 0.2m AGL, reached `landed` at +48s (`landed safely`) |
 
 Summary: `claimed_same_id: true`, max horizontal displacement **63.2m** from ground spawn, max AGL **15.8m**, camera modes `["day", "thermal"]`, final mode `landed`, **5 LLM-chosen drone actions in 48 seconds**, zero script errors.
+
+## Live web showcase (watch Frost's AI fly drones continuously)
+
+A stdlib-only Python web viewer and looping AI mission runner lives at `tools/showcase_server.py` and can run as a systemd user service (`dayz-drone-showcase.service`):
+
+```bash
+systemctl --user start dayz-drone-showcase.service   # starts the stream and mission loop
+systemctl --user stop dayz-drone-showcase.service    # restores original agent_goal.json, disables spectator FPV, cleans up drones
+systemctl --user enable dayz-drone-showcase.service  # optional: auto-start on login
+```
+
+Open in a browser on this machine:
+- `http://localhost:8794` (works immediately, independent of firewalld)
+
+LAN address is also bound on `0.0.0.0:8794` (`http://localhost:8794`); if Fedora `firewalld` is active, LAN devices need port 8794 opened (`sudo firewall-cmd --add-port=8794/tcp`) or just use `localhost` on this machine.
+
+What you see on the page:
+- **Live MJPEG feed** of Frost's DayZ window captured from display `:99` via ffmpeg. A spectator relay bridge action (`set_spectator`) streams the AI drone's position/mode/camera telemetry with `ODStatusParam.spectate = true` to Frost's client. While spectating, Frost's client locks its `staticcamera` onto the AI drone automatically (even in `landed` or `takeoff` mode) and applies the AI drone's selected camera pod (`day`, `night` NVG, or `thermal` FLIR). The HUD shows `WATCHING AI DRONE [<id>]` and mode/camera info, and blocks local keyboard flight inputs while spectating.
+- **Live dashboard panels** updated every second: current round number/phase, mission goal, drone cards (ID, tier, pilot tag, mode, AGL, coordinates, camera mode, mortar count, drone battery %, last result), Frost's last LLM action, rolling list of LLM `drone` decisions, and recent server `[DayZOpenDrone]` log lines.
+
+Rounds run continuously until stopped and rotate through:
+1. `recon` scout + thermal camera sweep
+2. `babayaga` heavy mortar drop (away from Frost) + night camera
+3. `tiny` micro quad delivery of `Pear` payload
+4. `heavy` hexacopter multi-waypoint survey
 
 ## Known limitations
 
