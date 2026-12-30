@@ -1,0 +1,7 @@
+dist/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.pbo
+!tests/fixtures/*.pbo
+.env

@@ -1,0 +1,35 @@
+class ODBridgeCommand
+{
+    int seq = 0;
+    string owner = "";
+    string action = "";
+    string droneId = "";
+    string param = "";
+    float x = 0.0;
+    float y = 0.0;
+    float z = 0.0;
+    float value = 0.0;
+    float fwd = 0.0;
+    float strafe = 0.0;
+    float climb = 0.0;
+    float yawRate = 0.0;
+}
+
+class ODBatchDroneState
+{
+    int count = 0;
+    int bridgeSeq = 0;
+    int moveTicks = 0;
+    float serverTimeMs = 0.0;
+    ref array<string> ids = new array<string>();
+    ref array<string> pilots = new array<string>();
+    ref array<string> modes = new array<string>();
+    ref array<float> x = new array<float>();
+    ref array<float> y = new array<float>();
+    ref array<float> z = new array<float>();
+    ref array<float> altAgl = new array<float>();
+    ref array<float> yaw = new array<float>();
+    ref array<float> battery = new array<float>();
+    ref array<float> speed = new array<float>();
+    ref array<string> lastResult = new array<string>();
+}
