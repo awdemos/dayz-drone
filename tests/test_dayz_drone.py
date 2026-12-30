@@ -174,3 +174,22 @@ def test_cli_send_prints_json_with_drone_info_state(tmp_path, monkeypatch, capsy
     data = json.loads(capsys.readouterr().out)
     assert data["ok"] is True
     assert data["state"][0]["id"] == "odrone_1"
+
+
+def test_parse_state_reads_tier_mortar_and_camera_fields():
+    from sdk.drone_client import DroneBridgeClient
+
+    raw = {
+        "ids": ["odrone_9"],
+        "pilots": ["ai:by"],
+        "modes": ["hover"],
+        "classes": ["babayaga"],
+        "camModes": ["thermal"],
+        "mortars": [7],
+        "mortarMax": [8],
+    }
+    drones = DroneBridgeClient.parse_state(raw)
+    assert drones[0].tier == "babayaga"
+    assert drones[0].cam_mode == "thermal"
+    assert drones[0].mortars == 7
+    assert drones[0].mortar_max == 8

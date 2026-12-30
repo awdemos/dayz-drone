@@ -10,7 +10,10 @@ DayZ Open Drone fills that gap:
 - **MIT licensed source code**, buildable PBO from source, no custom binary `.p3d` assets needed (uses vanilla models bundled with DayZ).
 - **Pilotable by human players** from the game with a handheld Field Controller: WASD movement, climb/descend, yaw, live HUD, and a first-person FPV camera view.
 - **Pilotable by AI agents and Python scripts** via a simple atomic JSON command/state bridge (`drone_cmd.json` and `drone_state.json`) and a ready-to-use Python SDK (`sdk/drone_client.py`).
-- **Delivery payload support:** load a payload item class and drop it from the air to a point on the ground (delivery runs, supply drops).
+- **Four drone classes from handheld micro to heavy Baba Yaga** with distinct size, speed, climb, ceiling, range, and mortar payload capacity.
+- **Ballistic mortar round drops:** physical falling mortar rounds with gravity that explode on ground impact (`M67Grenade_Ammo` or `Plastic_Explosive_Ammo` warheads depending on class).
+- **Three camera payload modes:** standard day RGB, night-vision (`PPERequester_CameraNV` green NVG), and white-hot thermal (`ODPPEThermal` custom FLIR post-process), switchable live on FPV.
+- **Item delivery payload support:** also supports loading and dropping arbitrary item classes (`Pear`, `BandageDressing`, etc.) to ground coordinates.
 - **Autonomous modes:** takeoff and altitude-hold hover, waypoint `goto`, pilot `follow`, return-to-launch (`rtl`), smooth landing (`land`), and battery drain with forced auto-land at 0% battery.
 
 ## Features
@@ -27,10 +30,22 @@ DayZ Open Drone fills that gap:
   - Battery drain while airborne and forced landing at 0%.
   - Return-to-launch (`rtl`) flies back to launch point at safe cruise height and lands.
 - **First-person FPV camera (client-side):** creates a native `staticcamera` entity on the client and positions it at the drone's live position/orientation every frame, with smooth exit and cleanup on landing, disconnection, or toggle.
-- **Live on-screen drone HUD (client-side):** 5-row outlined `TextWidgetTypeID` overlay showing drone ID, mode, battery %, altitude AGL, speed m/s, and FPV state.
+- **Live on-screen drone HUD (client-side):** 6-row outlined `TextWidgetTypeID` overlay showing drone class, mode, camera mode (`DAY`/`NIGHT`/`THERMAL`), mortar count, battery %, altitude AGL, speed m/s, and FPV state.
 - **Loot table snippet:** `types.xml` included for loot distribution (`OD_DroneKit` and `OD_DroneController`).
 
 ## Live screenshots (DayZ 1.30 local server + client)
+
+Baba Yaga FPV with the day camera (`Mortars: 8/8` on HUD):
+
+![Baba Yaga day FPV with mortar count HUD](docs/screenshots/baba-yaga-fpv-day.jpg)
+
+Baba Yaga night-vision camera payload (vanilla `PPERequester_CameraNV` NVG post-process):
+
+![Baba Yaga night vision FPV](docs/screenshots/baba-yaga-fpv-night-nvg.jpg)
+
+Baba Yaga thermal camera payload (`ODPPEThermal` custom high-contrast FLIR post-process):
+
+![Baba Yaga thermal camera FPV](docs/screenshots/baba-yaga-fpv-thermal.jpg)
 
 ![Drone FPV at 8m altitude with live HUD](docs/screenshots/fpv-8m.jpg)
 
@@ -47,7 +62,7 @@ mod/
     config.cpp                    # CfgPatches, CfgMods, CfgVehicles (OD_Drone, OD_DroneKit, OD_DroneController)
     $PREFIX$                      # PBO prefix: DayZOpenDrone
     scripts/
-      3_Game/                     # ODMath, ODConfigData, ODInputParam/ODStatusParam, bridge JSON classes
+      3_Game/                     # ODMath, ODDroneSpec tiers, ODConfigData, RPC/bridge params, ODPPEThermal PPE
       4_World/                    # ODDroneFlight state, ODDroneManager flight server, bridge and RPC
       5_Mission/                  # MissionServer hook, MissionGameplay client input/FPV/HUD loop
 sdk/
@@ -57,7 +72,7 @@ tools/
   validate_enforce.py             # Static Enforce syntax trap checker
   build_mod.py                    # Builds dist/@DayZOpenDrone with validation and PBO verification
 tests/
-  test_dayz_drone.py              # Unit tests for PBO roundtrip, validator, SDK acks, safety
+  test_dayz_drone.py              # Unit tests for PBO roundtrip, validator, SDK acks, tier/camera fields
 types.xml                         # DayZ mission loot XML snippet
 LICENSE                           # MIT License
 ```
@@ -114,16 +129,48 @@ Option B (local admin / test server): use the Python SDK or CLI to give a contro
 python3 sdk/drone_client.py send give_controller --owner 76561198000000000
 ```
 
+## Drone classes (tiers)
+
+Select a tier on a handheld controller with `T` (takes effect on the next `R` deploy), or pass `param` as tier name (`tiny`, `recon`, `heavy`, `babayaga`) to bridge `deploy_ai` or `deploy_human`.
+
+| Tier (`param`) | CfgVehicles class | Model scale | Max speed / climb | Max AGL | Control range | Mortar payload | Warhead (`CfgAmmo`) |
+|---|---|---|---|---|---|---|---|
+| `tiny` | `OD_DroneTiny` | 0.32 | 16 m/s / 5.5 m/s | 45 m | 250 m | 1 round | `M67Grenade_Ammo` |
+| `recon` (default) | `OD_Drone` | 0.9 | 14 m/s / 6.0 m/s | 45 m | 350 m | 2 rounds | `M67Grenade_Ammo` |
+| `heavy` | `OD_DroneHeavy` | 1.6 | 10 m/s / 4.5 m/s | 60 m | 500 m | 4 rounds | `Plastic_Explosive_Ammo` |
+| `babayaga` | `OD_DroneBabaYaga` | 2.7 | 8 m/s / 3.8 m/s | 85 m | 900 m | 8 rounds | `Plastic_Explosive_Ammo` |
+
+Flight dynamics (max speed, climb rate, yaw rate, min/max altitude AGL, and range limit) are per drone class. Tier specs live in `scripts/3_Game/ODDroneSpec.c` and mortar ammo defaults in `MortarAmmoFor`.
+
+## Mortar rounds and camera payloads
+
+### Mortar drops
+- Each drone spawns with a full rack of mortar rounds for its class (`mortarCount`).
+- Dropping a round (`G` on controller or bridge `drop_mortar`) decrements `mortarCount`, spawns an `OD_MortarRound` visual (`dz\weapons\ammunition\40mm_grenade.p3d`, `Inventory_Base` physics layer so it matches the model's `ITEM_LARGE` layer, scaled 2.4) below the drone, and simulates gravity at 9.81 m/s^2 (initial downward velocity -5 m/s, horizontal velocity inherited from drone, terminal velocity -75 m/s, 4 integration substeps per 0.1s tick).
+- When a round reaches `SurfaceY + 0.25m` (or age exceeds 35s, where it is cleaned up without detonating), the server runs `DamageSystem.ExplosionDamage(droneEntity, null, mortarAmmo, impactPos, DamageType.EXPLOSION)` and deletes the round visual. Explosions deal real engine damage and play native explosion effects and sound.
+- Refill a rack via bridge `load_payload` with `param="mortars"`. `load_payload` with any other `param` still loads a general item label for `drop_payload`.
+
+### Night-vision and thermal camera pods
+- Every drone class supports three camera pod modes: `day`, `night`, and `thermal`.
+- Switch on a handheld controller with `N` (`day` -> `night` -> `thermal` -> `day`) or via bridge `set_camera` (`param` = `day`/`night`/`thermal`) or `cycle_camera`.
+- Camera pod mode is authoritative on the server per drone and pushed to the owning pilot in `ODStatusParam.camMode` (HUD shows `CAM: DAY`, `CAM: NIGHT`, or `CAM: THERMAL`).
+- The client applies post-processing only while the FPV camera is active and clears it on FPV exit, drone landing, link loss, or player leave:
+  - `night` starts vanilla `PPERequester_CameraNV` with `NV_DEFAULT_OPTICS` (classic green NVG tuned for dark/nighttime scenes; in bright daylight its 7.0 exposure boost naturally overexposes the sky).
+  - `thermal` starts `ODPPEThermal` (custom `PPERequester_GameplayBase` registered via `modded class PPERequesterRegistrations` using `PPEColors` saturation 0 / high contrast and `PPEGlow` bloom/grain for a white-hot FLIR look).
+
 ## Player controls (hold `OD_DroneController` in hands)
 
 | Key | Binding mechanism | Effect |
 |---|---|---|
-| `R` (reload key) | `UAReloadMagazine.LocalPress()` | Deploy a new drone if none active; otherwise recall and land (recalled drones despawn ~2.5s after touchdown) |
+| `R` (reload key) | `UAReloadMagazine.LocalPress()` | Deploy selected class (or relaunch landed owned drone) if none active; otherwise recall and land (recalled drones despawn ~2.5s after touchdown) |
+| `T` | `KeyState(KC_T)` edge-detected | Cycle selected next-deploy drone class (`tiny` -> `recon` -> `heavy` -> `babayaga`) |
 | `W` / `S` | `UAMoveForward` / `UAMoveBack` | Fly forward / backward relative to current heading |
 | `A` / `D` | `UAMoveLeft` / `UAMoveRight` | Strafe left / right |
 | Space / Left Ctrl or `C` | `KeyState(KC_SPACE)` / `KeyState(KC_LCONTROL)`, `KeyState(KC_C)` | Climb / descend |
 | `Q` / `E` | `KeyState(KC_Q)` / `KeyState(KC_E)` | Yaw left / right |
 | `V` (person view) | `UAPersonView.LocalPress()` | Toggle drone FPV camera view on/off |
+| `G` | `KeyState(KC_G)` edge-detected | Drop one mortar round from active drone |
+| `N` | `KeyState(KC_N)` edge-detected | Cycle camera pod (`day` -> `night` -> `thermal`) |
 | `F` | `KeyState(KC_F)` edge-detected | Cycle autopilot mode (`follow` -> `rtl` -> `hover`) |
 
 Notes:
@@ -139,14 +186,17 @@ Files:
 - `config.json`: generated on server start. Tunable fields:
   `maxSpeedMs` (14), `maxClimbMs` (6), `maxYawDegPerSec` (95), `maxAltAgl` (45), `minAltAgl` (1.4), `controlRangeMeters` (300), `batteryDrainPctPerMin` (1.5), `hoverDampFactor` (0.8), `maxManualDurationSec` (12), `bridgeEnabled` (true), `allowBridgeGiftKits` (true), `exportIntervalSec` (2.0). Edit and restart the server (or reload) to apply.
 - `drone_cmd.json` (input, atomic replace): one `ODBridgeCommand` object per write with monotonically increasing `seq`:
+  - Single-slot mailbox: each command is a single JSON object that stays on disk until replaced. Always wait for `bridgeSeq` ack (the SDK `send` does this) before sending the next command; do not send commands while the server main thread is blocked during startup CE initialization.
   - Fields: `seq` (int), `owner` (string: pilot plainId for humans, or any logical tag like `"ai:scout1"` for AI drones), `action` (string), `droneId` (string, optional specific drone ID), `param` (string), `x`, `y`, `z` (floats), `value` (float), `fwd`, `strafe`, `climb`, `yawRate` (floats, -1..1).
-- `drone_state.json` (output, written every `exportIntervalSec`): flat parallel arrays `ids`, `pilots`, `modes`, `x`, `y`, `z`, `altAgl`, `yaw`, `battery`, `speed`, `lastResult`, plus `count`, `bridgeSeq` (ack of last processed command), `moveTicks`, `serverTimeMs`.
+- `drone_state.json` (output, written every `exportIntervalSec`): flat parallel arrays `ids`, `pilots`, `modes`, `x`, `y`, `z`, `altAgl`, `yaw`, `battery`, `speed`, `lastResult`, `classes` (tier), `camModes`, `mortars`, `mortarMax`, plus `count`, `bridgeSeq` (ack of last processed command), `moveTicks`, `serverTimeMs`.
 
 ### Supported bridge actions
 
 | Action | Targeting | Extra fields | Result |
 |---|---|---|---|
-| `deploy_ai` | `owner` = AI tag (`"ai:Ember"`) | `x`, `z` spawn coords, `value` = cruise AGL | Spawns and launches an AI-owned drone in `takeoff` to cruise altitude |
+| `deploy_ai` | `owner` = AI tag (`"ai:Ember"`) | `x`, `z` spawn coords, `value` = cruise AGL, `param` = optional tier (`tiny`/`recon`/`heavy`/`babayaga`) | Spawns and launches an AI-owned drone of that tier in `takeoff` to cruise altitude |
+| `deploy_human` | `owner` = human plainId | `param` = tier | Launches the given tier for a connected human pilot |
+| `set_class` | `owner` = pilot plainId | `param` = tier | Sets pilot's next `R` deploy class |
 | `give_controller` | `owner` = human plainId | none | Puts an `OD_DroneController` into the player's hands (spawns a ground copy of any currently held item and clears hands first) |
 | `takeoff` | `droneId` or `owner` | none | Takes off to 8m AGL and hovers |
 | `move` | `droneId` or `owner` | `fwd`, `strafe`, `climb`, `yawRate`, `value` = duration seconds | Flies manual velocity segment then settles to hover |
@@ -155,7 +205,10 @@ Files:
 | `follow` | `droneId` or `owner` | none | Follows owner (humans by live position; AI tags use last target pos) |
 | `rtl` / `return` | `droneId` or `owner` | none | Flies back to launch point and lands |
 | `land` | `droneId` or `owner` | none | Descends and lands (stays on ground until `takeoff`) |
-| `load_payload` | `droneId` or `owner` | `param` = item class name | Stores payload class label on the drone |
+| `drop_mortar` | `droneId` or `owner` | none | Releases one mortar round from the drone's rack; falls with gravity and explodes on ground impact |
+| `set_camera` | `droneId` or `owner` | `param` = `day` / `night` / `thermal` | Sets camera pod mode (synced to pilot FPV and HUD) |
+| `cycle_camera` | `droneId` or `owner` | none | Cycles camera pod `day` -> `night` -> `thermal` -> `day` |
+| `load_payload` | `droneId` or `owner` | `param` = item class name or `mortars` to refill mortar rack | Stores item payload label on drone, or refills mortar rounds to class max |
 | `drop_payload` | `droneId` or `owner` | `param` = item class (optional override) | Spawns payload item on ground below drone and clears payload |
 
 ## Python SDK examples
@@ -182,6 +235,11 @@ bridge.send("goto", drone_id="odrone_1", x=10720.0, y=0.0, z=2475.0)
 
 # Return to launch and land
 bridge.send("rtl", drone_id="odrone_1")
+
+# Tiered deployment, mortar drop, and camera payload selection
+bridge.deploy_class("ai:Ember", "babayaga", 10650.0, 2420.0, cruise_alt=20.0)
+bridge.drop_mortar(owner="ai:Ember")
+bridge.set_camera("thermal", owner="ai:Ember")
 
 # Delivery: drop a medical kit or food parcel on a ground coordinate
 bridge.send("drop_payload", drone_id="odrone_1", param="BandageDressing")
@@ -222,12 +280,28 @@ Tested on a local Linux `DayZServer` (1.30) and a Proton client connected with `
 - Human player (Frost test client) with keyboard input via X11 (`xdotool`): `R` deployed to 8m AGL, `W` flew ~40-48m forward, `Space` climbed from 8m to 28.9m AGL, `E` rotated drone yaw, `F` cycled mode to `follow` (`lastResult` `following owner`), `V` toggled FPV ON/OFF (FPV view advanced over rail tracks and treetops), and `R` recalled, landed, and auto-despawned the drone.
 - Landing floor bug found and fixed during live testing: `minAltAgl` used to clamp descent during `land`, preventing touchdown below 1.4m. `land` and `landed` now clamp to `surfaceY + 0.2m` so touchdown at `<= 0.55m` AGL succeeds.
 
+## v0.2 live verification (2026-12-30, DayZ 1.30)
+
+- Server and client compiled all modules (`Game` with `ODDroneSpec` and `ODPPEThermal`/`PPERequesterRegistrations` registration, `World` with mortar drops and 4 classes, `Mission` with camera post-process and 6-row HUD) with **zero `SCRIPT (E)` compile or runtime errors** and **zero server crashes**.
+- All 4 classes launched via bridge `deploy_class` and reached cruise hover with exact mortar racks:
+  - `tiny` (`OD_DroneTiny`, scale 0.32): `1/1` mortars, hover 10.0m AGL; `drop_mortar` exploded on ground (`ammo=M67Grenade_Ammo`).
+  - `recon` (`OD_Drone`): `2/2` mortars, hover 12.0m AGL.
+  - `heavy` (`OD_DroneHeavy`, scale 1.6): `4/4` mortars, hover 14.0m AGL; `set_camera thermal` set `camMode` to `thermal`.
+  - `babayaga` (`OD_DroneBabaYaga`, scale 2.7): `8/8` mortars, hover 17.9m AGL; two `drop_mortar` calls dropped count 8 -> 6 and produced 2 logged `Mortar impact explosion` events with `ammo=Plastic_Explosive_Ammo`.
+- Human keyboard on Frost client:
+  - `T` twice cycled server selection `heavy` -> `babayaga`, then `R` launched `OD_DroneBabaYaga` for Frost (`Mortars: 8/8` on HUD).
+  - `N` cycled `day` -> `night` -> `thermal` (confirmed in `drone_state.json` and screenshots showing green NVG view and white-hot FLIR thermal view).
+  - `G` twice dropped 2 mortar rounds (`mortars` 8 -> 6, 2 `Plastic_Explosive_Ammo` ground impact explosions logged at `SurfaceY`).
+  - `R` recall landed and auto-despawned the drone. Bridge `deploy_human` and `set_camera` (`night`, `thermal`) on a human pilot's drone were also verified live.
+
 ## Known limitations
 
 - Model reuse: the drone body uses a vanilla hard electronics case model (`electronicCase.p3d`) so the mod builds and runs without proprietary `.p3d` binaries. A custom quad model with rotors can be dropped into `config.cpp` by replacing `model` in `OD_Drone` (and retargeting `scope`/bounds). The controller uses the vanilla Wilga radio model and the kit uses `Protector_Case.p3d`.
 - Visual rotors are not separate animated child entities yet (avoids extra replicated entities per drone at scale).
 - Bridge `goto` accepts `x`, `y`, `z` explicitly; batch multiple waypoint segments by sending `goto` on each waypoint arrival.
 - Payload drop spawns a fresh item of `param` class on the ground rather than detaching a physical backpack object; use standard consumable/gear class names (`Pear`, `BandageDressing`, etc.).
+- Mortar rounds check ground impact against terrain height (`SurfaceY`); they do not raycast building roofs, so a round dropped directly above a building interior falls to terrain height before exploding.
+- `night` camera pod uses vanilla night-tuned NVG exposure (`NV_DEFAULT_OPTICS`, +7.0 exposure), intended for dark/nighttime scenes.
 
 ## License
 

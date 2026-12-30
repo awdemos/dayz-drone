@@ -24,6 +24,19 @@ class ODDroneFlight
     float speedMs = 0.0;
     bool despawnOnLand = false;
     bool isHumanPilot = false;
+    string tier = "recon";
+    string droneClass = "OD_Drone";
+    string camMode = "day";
+    int mortarMax = 2;
+    int mortarCount = 2;
+    string mortarAmmo = "M67Grenade_Ammo";
+    float bodyScale = 0.9;
+    float maxSpeedMs = 14.0;
+    float maxClimbMs = 6.0;
+    float maxYawRate = 95.0;
+    float minAltAgl = 1.4;
+    float maxAltAgl = 45.0;
+    float controlRange = 350.0;
 
     void Init(string idIn, string pilotIn, string pilotNameIn, vector spawnPos)
     {
@@ -34,4 +47,14 @@ class ODDroneFlight
         targetPos = spawnPos;
         yaw = 0.0;
     }
+}
+
+class ODMortarDrop
+{
+    EntityAI visual = null;
+    EntityAI sourceEntity = null;
+    vector pos = Vector(0, 0, 0);
+    vector vel = Vector(0, 0, 0);
+    string ammoType = "M67Grenade_Ammo";
+    float ageSec = 0.0;
 }

@@ -32,4 +32,8 @@ class ODBatchDroneState
     ref array<float> battery = new array<float>();
     ref array<float> speed = new array<float>();
     ref array<string> lastResult = new array<string>();
+    ref array<string> classes = new array<string>();
+    ref array<string> camModes = new array<string>();
+    ref array<int> mortars = new array<int>();
+    ref array<int> mortarMax = new array<int>();
 }

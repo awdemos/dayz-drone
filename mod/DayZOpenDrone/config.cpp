@@ -2,7 +2,7 @@ class CfgPatches
 {
     class DayZOpenDrone
     {
-        units[] = {"OD_Drone"};
+        units[] = {"OD_Drone", "OD_DroneTiny", "OD_DroneHeavy", "OD_DroneBabaYaga"};
         weapons[] = {};
         requiredVersion = 0.1;
         requiredAddons[] = {"DZ_Data", "DZ_Scripts"};
@@ -16,7 +16,7 @@ class CfgMods
         dir = "@DayZOpenDrone";
         name = "DayZ Open Drone";
         author = "Andrew White";
-        version = "0.1.0";
+        version = "0.2.0";
         type = "mod";
         dependencies[] = {"Game", "World", "Mission"};
         class defs
@@ -48,10 +48,36 @@ class CfgVehicles
     class OD_Drone : House
     {
         scope = 2;
-        displayName = "Open Quadcopter Drone";
-        descriptionShort = "Server-authoritative quadcopter UAV from DayZ Open Drone.";
+        displayName = "Recon Quadcopter Drone";
+        descriptionShort = "Standard recon and delivery quadcopter (2 mortar rounds, day/NV/thermal pod).";
         model = "dz\gear\tools\electronicCase.p3d";
         hiddenSelectionsTextures[] = {};
+    };
+
+    class OD_DroneTiny : OD_Drone
+    {
+        displayName = "Tiny Handheld Micro Drone";
+        descriptionShort = "Palm-sized micro quad (1 light mortar round, fast and nimble, day/NV/thermal pod).";
+    };
+
+    class OD_DroneHeavy : OD_Drone
+    {
+        displayName = "Heavy Hexacopter Bomber";
+        descriptionShort = "Heavy-lift cargo hexacopter (4 heavy mortar rounds, day/NV/thermal pod).";
+    };
+
+    class OD_DroneBabaYaga : OD_Drone
+    {
+        displayName = "Baba Yaga Heavy Drone";
+        descriptionShort = "Heavy bomber drone class carrying 8 heavy mortar rounds with long-range payload camera.";
+    };
+
+    class OD_MortarRound : Inventory_Base
+    {
+        scope = 1;
+        model = "dz\weapons\ammunition\40mm_grenade.p3d";
+        itemSize[] = {1, 1};
+        weight = 1200;
     };
 
     class OD_DroneKit : Inventory_Base
@@ -68,7 +94,7 @@ class CfgVehicles
     {
         scope = 2;
         displayName = "Quadcopter Field Controller";
-        descriptionShort = "Hold in hands: R deploy/recall, V FPV, F cycle mode, WASD fly, Q/E yaw, Space climb, Ctrl/C descend.";
+        descriptionShort = "Hold in hands: R deploy/recall, T drone class, G mortar, N cam day/NV/thermal, V FPV, F mode.";
         model = "dz\gear\radio\unitra_wilga.p3d";
         itemSize[] = {2, 2};
         weight = 450;

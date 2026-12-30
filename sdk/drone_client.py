@@ -33,6 +33,10 @@ class DroneInfo:
     battery: float
     speed: float
     last_result: str
+    tier: str = "recon"
+    cam_mode: str = "day"
+    mortars: int = 0
+    mortar_max: int = 0
 
     @property
     def position(self) -> tuple[float, float, float]:
@@ -148,6 +152,10 @@ class DroneBridgeClient:
                     battery=float(g("battery", 0.0)),
                     speed=float(g("speed", 0.0)),
                     last_result=str(g("lastResult", "")),
+                    tier=str(g("classes", "recon")),
+                    cam_mode=str(g("camModes", "day")),
+                    mortars=int(g("mortars", 0)),
+                    mortar_max=int(g("mortarMax", 0)),
                 )
             )
         return out
@@ -166,6 +174,22 @@ class DroneBridgeClient:
         self, owner_tag: str, x: float, z: float, cruise_alt: float = 8.0
     ) -> dict[str, Any]:
         return self.send("deploy_ai", owner=owner_tag, x=x, z=z, value=cruise_alt)
+
+    def deploy_class(
+        self, owner_tag: str, tier: str, x: float, z: float, cruise_alt: float = 8.0
+    ) -> dict[str, Any]:
+        return self.send("deploy_ai", owner=owner_tag, param=tier, x=x, z=z, value=cruise_alt)
+
+    def deploy_human(
+        self, plain_id: str, tier: str = "recon", x: float = 0.0, z: float = 0.0
+    ) -> dict[str, Any]:
+        return self.send("deploy_human", owner=plain_id, param=tier, x=x, z=z)
+
+    def drop_mortar(self, drone_id: str = "", owner: str = "") -> dict[str, Any]:
+        return self.send("drop_mortar", drone_id=drone_id, owner=owner)
+
+    def set_camera(self, mode: str, drone_id: str = "", owner: str = "") -> dict[str, Any]:
+        return self.send("set_camera", param=mode, drone_id=drone_id, owner=owner)
 
     def move(
         self,
@@ -217,7 +241,8 @@ def main() -> None:
             print(
                 f"{d.id} pilot={d.pilot} mode={d.mode} pos=({d.x:.1f},{d.y:.1f},{d.z:.1f}) "
                 f"agl={d.alt_agl:.1f}m spd={d.speed:.1f} "
-                f"batt={d.battery:.1f}%, result={d.last_result}"
+                f"batt={d.battery:.1f}% class={d.tier} mortars={d.mortars}/{d.mortar_max} "
+                f"cam={d.cam_mode}, result={d.last_result}"
             )
         return
 

@@ -39,6 +39,12 @@ class ODStatusParam : Param
     float speed;
     string droneId;
     string mode;
+    string camMode;
+    string classLabel;
+    string tier;
+    int mortarCount;
+    int mortarMax;
+    float bodyScale;
 
     void ODStatusParam()
     {
@@ -46,11 +52,11 @@ class ODStatusParam : Param
 
     override bool Serialize(Serializer ctx)
     {
-        return ctx.Write(x) && ctx.Write(y) && ctx.Write(z) && ctx.Write(yaw) && ctx.Write(battery) && ctx.Write(altAgl) && ctx.Write(speed) && ctx.Write(droneId) && ctx.Write(mode);
+        return ctx.Write(x) && ctx.Write(y) && ctx.Write(z) && ctx.Write(yaw) && ctx.Write(battery) && ctx.Write(altAgl) && ctx.Write(speed) && ctx.Write(droneId) && ctx.Write(mode) && ctx.Write(camMode) && ctx.Write(classLabel) && ctx.Write(tier) && ctx.Write(mortarCount) && ctx.Write(mortarMax) && ctx.Write(bodyScale);
     }
 
     override bool Deserializer(Serializer ctx)
     {
-        return ctx.Read(x) && ctx.Read(y) && ctx.Read(z) && ctx.Read(yaw) && ctx.Read(battery) && ctx.Read(altAgl) && ctx.Read(speed) && ctx.Read(droneId) && ctx.Read(mode);
+        return ctx.Read(x) && ctx.Read(y) && ctx.Read(z) && ctx.Read(yaw) && ctx.Read(battery) && ctx.Read(altAgl) && ctx.Read(speed) && ctx.Read(droneId) && ctx.Read(mode) && ctx.Read(camMode) && ctx.Read(classLabel) && ctx.Read(tier) && ctx.Read(mortarCount) && ctx.Read(mortarMax) && ctx.Read(bodyScale);
     }
 }

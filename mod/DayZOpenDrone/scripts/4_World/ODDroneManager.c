@@ -2,6 +2,8 @@ class ODDroneManager
 {
     protected static ref ODDroneManager s_Instance;
     protected ref array<ref ODDroneFlight> m_Drones = new array<ref ODDroneFlight>();
+    protected ref array<ref ODMortarDrop> m_Drops = new array<ref ODMortarDrop>();
+    protected ref map<string, string> m_PilotTiers = new map<string, string>();
     protected ref ODConfigData m_Cfg;
     protected ref Timer m_TickTimer;
     protected ref Timer m_CmdTimer;
@@ -83,31 +85,73 @@ class ODDroneManager
         return FindDroneForOwner(ownerTag);
     }
 
-    ODDroneFlight LaunchDrone(vector pos, string pilotId, string pilotName, string initialMode, bool isHumanPilot)
+    string GetSelectedTier(string ownerTag)
     {
+        string tier = m_PilotTiers.Get(ownerTag);
+        if (tier == "")
+            return "recon";
+        return tier;
+    }
+
+    void SetSelectedTier(string ownerTag, string tierIn)
+    {
+        if (ownerTag == "")
+            return;
+        m_PilotTiers.Set(ownerTag, ODDroneSpec.NormalizeTier(tierIn));
+    }
+
+    void ApplySpecToDrone(ODDroneFlight d, string tierIn)
+    {
+        string tier = ODDroneSpec.NormalizeTier(tierIn);
+        d.tier = tier;
+        d.droneClass = ODDroneSpec.ClassForTier(tier);
+        d.bodyScale = ODDroneSpec.ScaleFor(tier);
+        d.maxSpeedMs = ODDroneSpec.SpeedFor(tier);
+        d.maxClimbMs = ODDroneSpec.ClimbFor(tier);
+        d.maxYawRate = ODDroneSpec.YawFor(tier);
+        d.minAltAgl = ODDroneSpec.MinAltFor(tier);
+        d.maxAltAgl = ODDroneSpec.MaxAltFor(tier);
+        d.controlRange = ODDroneSpec.RangeFor(tier);
+        d.mortarMax = ODDroneSpec.MortarsFor(tier);
+        d.mortarCount = d.mortarMax;
+        d.mortarAmmo = ODDroneSpec.MortarAmmoFor(tier);
+    }
+
+    ODDroneFlight LaunchDrone(vector pos, string pilotId, string pilotName, string initialMode, bool isHumanPilot, string tierIn = "recon")
+    {
+        string tier = ODDroneSpec.NormalizeTier(tierIn);
+        string className = ODDroneSpec.ClassForTier(tier);
+        float scale = ODDroneSpec.ScaleFor(tier);
         string droneId = "odrone_" + m_NextDroneNum.ToString();
         m_NextDroneNum = m_NextDroneNum + 1;
 
         float sy = GetGame().SurfaceY(pos[0], pos[2]);
-        vector sp = Vector(pos[0], sy + 1.2, pos[2]);
-        EntityAI ent = EntityAI.Cast(GetGame().CreateObject("OD_Drone", sp, false, true));
+        vector sp = Vector(pos[0], sy + 0.8 + (scale * 0.5), pos[2]);
+        EntityAI ent = EntityAI.Cast(GetGame().CreateObject(className, sp, false, true));
         if (!ent)
         {
-            Print("[DayZOpenDrone] ERROR: CreateObject OD_Drone failed");
+            Print("[DayZOpenDrone] ERROR: CreateObject " + className + " failed; falling back to OD_Drone");
+            ent = EntityAI.Cast(GetGame().CreateObject("OD_Drone", sp, false, true));
+        }
+        if (!ent)
+        {
+            Print("[DayZOpenDrone] ERROR: CreateObject OD_Drone fallback failed");
             return null;
         }
+        ent.SetScale(scale);
         ent.SetPosition(sp);
         ent.SetDirection(Vector(0, 0, 1));
 
         ODDroneFlight d = new ODDroneFlight();
         d.Init(droneId, pilotId, pilotName, sp);
+        ApplySpecToDrone(d, tier);
         d.entity = ent;
         d.isHumanPilot = isHumanPilot;
         d.targetAltAgl = 8.0;
         d.mode = initialMode;
-        d.lastResult = "launched drone " + droneId;
+        d.lastResult = "launched " + ODDroneSpec.LabelForTier(tier) + " drone " + droneId;
         m_Drones.Insert(d);
-        Print("[DayZOpenDrone] Launched " + droneId + " for " + pilotName + " at " + sp.ToString());
+        Print("[DayZOpenDrone] Launched " + droneId + " (" + d.droneClass + ", scale " + scale.ToString() + ", mortars " + d.mortarCount.ToString() + ") for " + pilotName + " at " + sp.ToString());
         return d;
     }
 
@@ -139,7 +183,7 @@ class ODDroneManager
             existing.lastResult = "already flying; hovering";
             return existing;
         }
-        return LaunchDrone(spawnPos, pb.GetIdentity().GetPlainId(), pb.GetIdentity().GetPlainName(), "takeoff", true);
+        return LaunchDrone(spawnPos, pb.GetIdentity().GetPlainId(), pb.GetIdentity().GetPlainName(), "takeoff", true, GetSelectedTier(pb.GetIdentity().GetPlainId()));
     }
 
     void HandleControlRpc(PlayerIdentity sender, ParamsReadContext ctx)
@@ -218,10 +262,37 @@ class ODDroneManager
             GiveControllerToPlayer(pb);
             return;
         }
+        if (action == "set_class")
+        {
+            SetSelectedTier(pid, param);
+            ODDroneFlight sd = FindDroneForOwner(pid);
+            if (sd)
+                sd.lastResult = "next drone class: " + ODDroneSpec.LabelForTier(GetSelectedTier(pid));
+            Print("[DayZOpenDrone] " + pid + " selected class " + GetSelectedTier(pid));
+            return;
+        }
+        if (action == "cycle_class")
+        {
+            string cur = GetSelectedTier(pid);
+            string next = "tiny";
+            if (cur == "tiny")
+                next = "recon";
+            else if (cur == "recon")
+                next = "heavy";
+            else if (cur == "heavy")
+                next = "babayaga";
+            SetSelectedTier(pid, next);
+            ODDroneFlight cd = FindDroneForOwner(pid);
+            if (cd)
+                cd.lastResult = "next drone class: " + ODDroneSpec.LabelForTier(next);
+            Print("[DayZOpenDrone] " + pid + " cycled class to " + next);
+            return;
+        }
         ODDroneFlight d = FindDroneForOwner(pid);
         if (!d)
             return;
         ApplyModeAction(d, action, param);
+        SendPilotStatus(d);
     }
 
     void ApplyModeAction(ODDroneFlight d, string action, string param)
@@ -247,7 +318,7 @@ class ODDroneManager
             d.cmdClimb = 0.0;
             vector pos = d.entity.GetPosition();
             float curAlt = pos[1] - GetGame().SurfaceY(pos[0], pos[2]);
-            d.targetAltAgl = ODMath.ClampFloat(curAlt, m_Cfg.minAltAgl, m_Cfg.maxAltAgl);
+            d.targetAltAgl = ODMath.ClampFloat(curAlt, d.minAltAgl, d.maxAltAgl);
             d.mode = "hover";
             d.lastResult = "holding hover";
         }
@@ -302,8 +373,37 @@ class ODDroneManager
         }
         else if (action == "load_payload")
         {
-            d.payload = param;
-            d.lastResult = "payload loaded: " + param;
+            if (param == "mortars")
+            {
+                d.mortarCount = d.mortarMax;
+                d.lastResult = "mortar rack refilled: " + d.mortarCount.ToString() + " rounds";
+            }
+            else
+            {
+                d.payload = param;
+                d.lastResult = "payload loaded: " + param;
+            }
+        }
+        else if (action == "drop_mortar")
+        {
+            DropMortar(d);
+        }
+        else if (action == "set_camera")
+        {
+            string cm = param;
+            cm.ToLower();
+            if (cm == "night" || cm == "nv")
+                d.camMode = "night";
+            else if (cm == "thermal" || cm == "flir" || cm == "heat")
+                d.camMode = "thermal";
+            else
+                d.camMode = "day";
+            d.lastResult = "camera pod set to " + d.camMode;
+        }
+        else if (action == "cycle_camera")
+        {
+            d.camMode = ODDroneSpec.NextCameraMode(d.camMode);
+            d.lastResult = "camera pod switched to " + d.camMode;
         }
     }
 
@@ -329,6 +429,81 @@ class ODDroneManager
         else
         {
             d.lastResult = "payload drop failed for class: " + itemType;
+        }
+    }
+
+    void DropMortar(ODDroneFlight d)
+    {
+        if (!d || !d.entity)
+            return;
+        if (d.mortarCount <= 0)
+        {
+            d.lastResult = "no mortar rounds remaining on board";
+            return;
+        }
+        vector p = d.entity.GetPosition();
+        vector startPos = Vector(p[0], p[1] - 0.6 - (d.bodyScale * 0.2), p[2]);
+        EntityAI vis = EntityAI.Cast(GetGame().CreateObject("OD_MortarRound", startPos, false, true));
+        d.mortarCount = d.mortarCount - 1;
+        if (vis)
+        {
+            vis.SetScale(2.4);
+            ODMortarDrop drop = new ODMortarDrop();
+            drop.visual = vis;
+            drop.sourceEntity = d.entity;
+            drop.pos = startPos;
+            drop.vel = Vector(d.vx, -5.0, d.vz);
+            drop.ammoType = d.mortarAmmo;
+            m_Drops.Insert(drop);
+            d.lastResult = "mortar round away (" + d.mortarCount.ToString() + " left)";
+            Print("[DayZOpenDrone] Drone " + d.id + " (" + d.tier + ") released mortar round at " + startPos.ToString() + ", remaining " + d.mortarCount.ToString());
+        }
+        else
+        {
+            d.lastResult = "mortar spawn failed";
+        }
+    }
+
+    void StepDrops(float dt)
+    {
+        int n = m_Drops.Count();
+        for (int i = n - 1; i >= 0; i--)
+        {
+            ODMortarDrop b = m_Drops.Get(i);
+            if (!b || !b.visual)
+            {
+                m_Drops.Remove(i);
+                continue;
+            }
+            bool detonated = false;
+            int steps = 4;
+            float h = dt / steps;
+            for (int k = 0; k < steps; k++)
+            {
+                b.ageSec = b.ageSec + h;
+                float vy = Math.Max(b.vel[1] - (9.81 * h), -75.0);
+                b.vel = Vector(b.vel[0], vy, b.vel[2]);
+                vector next = Vector(b.pos[0] + (b.vel[0] * h), b.pos[1] + (b.vel[1] * h), b.pos[2] + (b.vel[2] * h));
+                float gy = GetGame().SurfaceY(next[0], next[2]);
+                if (next[1] <= gy + 0.25)
+                {
+                    vector cp = Vector(next[0], gy + 0.3, next[2]);
+                    if (b.sourceEntity)
+                        DamageSystem.ExplosionDamage(b.sourceEntity, null, b.ammoType, cp, DamageType.EXPLOSION);
+                    Print("[DayZOpenDrone] Mortar impact explosion at " + cp.ToString() + " ammo=" + b.ammoType);
+                    detonated = true;
+                    break;
+                }
+                b.pos = next;
+            }
+            if (detonated || b.ageSec > 35.0)
+            {
+                GetGame().ObjectDelete(b.visual);
+                m_Drops.Remove(i);
+                continue;
+            }
+            b.visual.SetPosition(b.pos);
+            b.visual.SetDirection(b.vel);
         }
     }
 
@@ -386,6 +561,7 @@ class ODDroneManager
             if (ODMath.ModInt(m_TickCount + i, 2) == 0)
                 SendPilotStatus(d);
         }
+        StepDrops(dt);
     }
 
     void StepDrone(ODDroneFlight d, float dt, float nowMs)
@@ -393,8 +569,8 @@ class ODDroneManager
         vector pos = d.entity.GetPosition();
         float sy = GetGame().SurfaceY(pos[0], pos[2]);
         float curAlt = pos[1] - sy;
-        float maxSpd = m_Cfg.maxSpeedMs;
-        float maxClimb = m_Cfg.maxClimbMs;
+        float maxSpd = d.maxSpeedMs;
+        float maxClimb = d.maxClimbMs;
 
         if (d.mode == "landed")
         {
@@ -411,7 +587,7 @@ class ODDroneManager
             d.cmdStrafe = 0.0;
             d.cmdClimb = 0.0;
             vector hpos = d.entity.GetPosition();
-            d.targetAltAgl = ODMath.ClampFloat(hpos[1] - GetGame().SurfaceY(hpos[0], hpos[2]), m_Cfg.minAltAgl, m_Cfg.maxAltAgl);
+            d.targetAltAgl = ODMath.ClampFloat(hpos[1] - GetGame().SurfaceY(hpos[0], hpos[2]), d.minAltAgl, d.maxAltAgl);
             d.mode = "hover";
         }
 
@@ -457,7 +633,7 @@ class ODDroneManager
             if (dist < 2.0 && Math.AbsFloat(ty - pos[1]) < 1.5)
             {
                 d.mode = "hover";
-                d.targetAltAgl = ODMath.ClampFloat(pos[1] - sy, m_Cfg.minAltAgl, m_Cfg.maxAltAgl);
+                d.targetAltAgl = ODMath.ClampFloat(pos[1] - sy, d.minAltAgl, d.maxAltAgl);
                 d.lastResult = "arrived at waypoint; hovering";
             }
         }
@@ -532,24 +708,24 @@ class ODDroneManager
             d.vy = desVy;
         }
 
-        d.yaw = ODMath.Wrap360(d.yaw + d.cmdYawRate * m_Cfg.maxYawDegPerSec * dt);
+        d.yaw = ODMath.Wrap360(d.yaw + d.cmdYawRate * d.maxYawRate * dt);
         d.cmdYawRate = d.cmdYawRate * 0.85;
 
         float nx = pos[0] + d.vx * dt;
         float nz = pos[2] + d.vz * dt;
         float ny = pos[1] + d.vy * dt;
         float nsy = GetGame().SurfaceY(nx, nz);
-        float minY = nsy + m_Cfg.minAltAgl;
+        float minY = nsy + d.minAltAgl;
         if (d.mode == "land" || d.mode == "landed")
             minY = nsy + 0.2;
-        float maxY = nsy + m_Cfg.maxAltAgl;
+        float maxY = nsy + d.maxAltAgl;
         ny = ODMath.ClampFloat(ny, minY, maxY);
 
         vector nextPos = Vector(nx, ny, nz);
         if (d.mode == "hover" || d.mode == "fly")
         {
             if (d.cmdClimb != 0.0 || d.mode == "hover")
-                d.targetAltAgl = ODMath.ClampFloat(ny - nsy, m_Cfg.minAltAgl, m_Cfg.maxAltAgl);
+                d.targetAltAgl = ODMath.ClampFloat(ny - nsy, d.minAltAgl, d.maxAltAgl);
         }
 
         d.entity.SetPosition(nextPos);
@@ -565,10 +741,10 @@ class ODDroneManager
             d.lastResult = "battery empty; forced landing";
         }
 
-        if (d.pilotId != "" && m_Cfg.controlRangeMeters > 10.0 && d.isHumanPilot)
+        if (d.pilotId != "" && d.controlRange > 10.0 && d.isHumanPilot)
         {
             PlayerBase ownerPb = FindHumanByPlainId(d.pilotId);
-            if (ownerPb && ODMath.Dist2D(ownerPb.GetPosition(), nextPos) > m_Cfg.controlRangeMeters)
+            if (ownerPb && ODMath.Dist2D(ownerPb.GetPosition(), nextPos) > d.controlRange)
             {
                 if (d.mode != "rtl" && d.mode != "land")
                 {
@@ -599,6 +775,12 @@ class ODDroneManager
         st.speed = d.speedMs;
         st.droneId = d.id;
         st.mode = d.mode;
+        st.camMode = d.camMode;
+        st.classLabel = ODDroneSpec.LabelForTier(d.tier);
+        st.tier = d.tier;
+        st.mortarCount = d.mortarCount;
+        st.mortarMax = d.mortarMax;
+        st.bodyScale = d.bodyScale;
         GetGame().RPCSingleParam(pb, OD_RPC_STATUS, st, false, pb.GetIdentity());
     }
 
@@ -629,22 +811,46 @@ class ODDroneManager
             if (owner == "")
                 owner = "ai:drone";
             string mode = "takeoff";
-            ODDroneFlight d = LaunchDrone(Vector(ax, 0.0, az), owner, owner, mode, false);
+            string tierForDeploy = "recon";
+            if (cmd.param != "")
+                tierForDeploy = ODDroneSpec.NormalizeTier(cmd.param);
+            ODDroneFlight d = LaunchDrone(Vector(ax, 0.0, az), owner, owner, mode, false, tierForDeploy);
             if (d)
             {
                 if (cmd.value > 0.0)
-                    d.targetAltAgl = ODMath.ClampFloat(cmd.value, m_Cfg.minAltAgl, m_Cfg.maxAltAgl);
+                    d.targetAltAgl = ODMath.ClampFloat(cmd.value, d.minAltAgl, d.maxAltAgl);
                 if (cmd.y > 1.0)
                 {
                     float yGround = GetGame().SurfaceY(ax, az);
                     d.entity.SetPosition(Vector(ax, yGround + cmd.y, az));
                 }
-                m_LastBridgeResult = "deployed AI drone " + d.id;
+                    m_LastBridgeResult = "deployed AI drone " + d.id + " tier " + d.tier;
             }
             else
             {
                 m_LastBridgeResult = "deploy_ai failed";
             }
+        }
+        else if (cmd.action == "deploy_human")
+        {
+            PlayerBase hp = FindHumanByPlainId(cmd.owner);
+            if (hp)
+            {
+                if (cmd.param != "")
+                    SetSelectedTier(cmd.owner, cmd.param);
+                ODDroneFlight hd = LaunchForPlayer(hp);
+                if (hd)
+                    m_LastBridgeResult = "deployed human drone " + hd.id + " tier " + hd.tier;
+            }
+            else
+            {
+                m_LastBridgeResult = "player not found for deploy_human";
+            }
+        }
+        else if (cmd.action == "set_class")
+        {
+            SetSelectedTier(cmd.owner, cmd.param);
+            m_LastBridgeResult = "selected drone class: " + GetSelectedTier(cmd.owner);
         }
         else if (cmd.action == "give_controller")
         {
@@ -729,6 +935,10 @@ class ODDroneManager
             batch.battery.Insert(Math.Round(d.battery * 10.0) / 10.0);
             batch.speed.Insert(Math.Round(d.speedMs * 10.0) / 10.0);
             batch.lastResult.Insert(d.lastResult);
+            batch.classes.Insert(d.tier);
+            batch.camModes.Insert(d.camMode);
+            batch.mortars.Insert(d.mortarCount);
+            batch.mortarMax.Insert(d.mortarMax);
         }
         batch.count = batch.ids.Count();
         batch.bridgeSeq = m_LastBridgeSeq;
