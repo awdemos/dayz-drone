@@ -52,6 +52,7 @@ class DroneBridgeClient:
         self.profile_dir = Path(profile_dir)
         self.cmd_path = self.profile_dir / "drone_cmd.json"
         self.state_path = self.profile_dir / "drone_state.json"
+        self.pilot_gear_path = self.profile_dir / "pilot_gear.json"
         self.max_state_age_s = max_state_age_s
         self._seq = self._load_seq()
 
@@ -159,6 +160,27 @@ class DroneBridgeClient:
                 )
             )
         return out
+
+    def pilot_gear(self) -> list[dict[str, Any]]:
+        if not self.pilot_gear_path.exists():
+            return []
+        try:
+            data = json.loads(self.pilot_gear_path.read_text(encoding="utf-8"))
+            players = data.get("players")
+            return players if isinstance(players, list) else []
+        except (json.JSONDecodeError, OSError):
+            return []
+
+    def give_gear(self, plain_id: str, with_batteries: bool = True) -> dict[str, Any]:
+        param = "" if with_batteries else "nobat"
+        return self.send("give_gear", owner=plain_id, param=param)
+
+    def give_headset(self, plain_id: str, with_battery: bool = True) -> dict[str, Any]:
+        param = "" if with_battery else "nobat"
+        return self.send("give_headset", owner=plain_id, param=param)
+
+    def set_battery(self, kind: str, pct: float, plain_id: str) -> dict[str, Any]:
+        return self.send("set_battery", owner=plain_id, param=kind, value=pct)
 
     def drones(self) -> list[DroneInfo]:
         raw = self._read_raw_state()

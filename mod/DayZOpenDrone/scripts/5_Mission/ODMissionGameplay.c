@@ -22,8 +22,12 @@ class ODClientController
     protected float m_DAlt = 0.0;
     protected float m_DSpeed = 0.0;
     protected float m_DBodyScale = 0.9;
+    protected float m_CtrlBattPct = -1.0;
+    protected float m_HeadsetBattPct = -1.0;
     protected int m_DMortars = 0;
     protected int m_DMortarMax = 0;
+    protected bool m_DControlOk = false;
+    protected string m_DBlockReason = "";
     protected string m_DMode = "";
     protected string m_DId = "";
     protected string m_DCamMode = "day";
@@ -61,10 +65,10 @@ class ODClientController
     {
         if (m_HudReady)
             return;
-        for (int i = 0; i < 6; i++)
+        for (int i = 0; i < 7; i++)
         {
-            int top = 142 + (i * 25);
-            Widget w = GetGame().GetWorkspace().CreateWidget(TextWidgetTypeID, 10, top, 760, 24, WidgetFlags.VISIBLE | WidgetFlags.HEXACTPOS | WidgetFlags.VEXACTPOS | WidgetFlags.HEXACTSIZE | WidgetFlags.VEXACTSIZE | WidgetFlags.BLEND, 0xFFFFFFFF, 90 + i);
+            int top = 132 + (i * 23);
+            Widget w = GetGame().GetWorkspace().CreateWidget(TextWidgetTypeID, 10, top, 760, 22, WidgetFlags.VISIBLE | WidgetFlags.HEXACTPOS | WidgetFlags.VEXACTPOS | WidgetFlags.HEXACTSIZE | WidgetFlags.VEXACTSIZE | WidgetFlags.BLEND, 0xFFFFFFFF, 90 + i);
             TextWidget tw = TextWidget.Cast(w);
             if (tw)
             {
@@ -99,6 +103,10 @@ class ODClientController
         m_DMortars = st.mortarCount;
         m_DMortarMax = st.mortarMax;
         m_DBodyScale = st.bodyScale;
+        m_CtrlBattPct = st.ctrlBattPct;
+        m_HeadsetBattPct = st.headsetBattPct;
+        m_DControlOk = st.controlOk;
+        m_DBlockReason = st.blockReason;
         if (st.tier != "")
             m_LocalTier = st.tier;
         m_LastStatusMs = GetGame().GetTime();
@@ -178,6 +186,20 @@ class ODClientController
         return hands.GetType() == "OD_DroneController";
     }
 
+    bool IsWearingHeadset(PlayerBase pb)
+    {
+        if (!pb || !pb.GetInventory())
+            return false;
+        return pb.GetInventory().FindAttachment(InventorySlots.GetSlotIdFromString(OD_HEADSET_SLOT)) != null;
+    }
+
+    string PctText(float pct)
+    {
+        if (pct < 0.0)
+            return "missing";
+        return Math.Round(pct).ToString() + "%";
+    }
+
     void CycleLocalTier()
     {
         array<string> order = ODDroneSpec.Tiers();
@@ -211,14 +233,17 @@ class ODClientController
         EnsureInit();
         EnsureHud();
         bool holding = IsHoldingController(pb);
+        bool headsetWorn = IsWearingHeadset(pb);
         float nowMs = GetGame().GetTime();
+        bool freshStatus = (nowMs - m_LastStatusMs) < 1200.0;
+        bool controlReady = freshStatus && m_DControlOk && holding && headsetWorn;
         bool uiBusy = GetGame().GetUIManager().IsDialogVisible() || GetGame().GetUIManager().GetMenu() != null || GetGame().GetUIManager().IsCursorVisible();
         bool nowF = KeyState(KeyCode.KC_F) != 0;
         bool nowG = KeyState(KeyCode.KC_G) != 0;
         bool nowN = KeyState(KeyCode.KC_N) != 0;
         bool nowT = KeyState(KeyCode.KC_T) != 0;
 
-        if (holding && !uiBusy)
+        if (controlReady && !uiBusy)
         {
             if (GetUApi().GetInputByID(UAReloadMagazine).LocalPress())
                 SendAction("toggle_deploy");
@@ -260,10 +285,9 @@ class ODClientController
         m_PrevN = nowN;
         m_PrevT = nowT;
 
-        bool freshStatus = (nowMs - m_LastStatusMs) < 1200.0;
         if (m_FpvActive)
         {
-            if (!freshStatus || m_DMode == "landed" || m_DMode == "")
+            if (!controlReady || m_DMode == "landed" || m_DMode == "")
             {
                 SetFpv(false);
             }
@@ -279,25 +303,38 @@ class ODClientController
             }
         }
 
-        bool showHud = holding || m_FpvActive;
+        bool showHud = holding || headsetWorn || m_FpvActive;
         string camTxt = m_DCamMode;
         camTxt.ToUpper();
-        string modeTxt = m_DMode;
-        string titleTxt = "DAYZ DRONE [" + m_DId + "] " + m_DClassLabel;
+        string l0 = "DRONE CONTROLLER - next: " + ODDroneSpec.LabelForTier(m_LocalTier);
+        if (freshStatus && m_DId != "")
+            l0 = "DAYZ DRONE [" + m_DId + "] " + m_DClassLabel;
+        string l1 = "Ctrl batt: " + PctText(m_CtrlBattPct) + "   Headset batt: " + PctText(m_HeadsetBattPct);
+        string l2 = "Mode: " + m_DMode + "   CAM: " + camTxt;
         if (!freshStatus)
+            l2 = "Linking gear telemetry...";
+        else if (!controlReady)
         {
-            modeTxt = "no active drone (R deploy)";
-            titleTxt = "DAYZ DRONE CONTROLLER - selected: " + ODDroneSpec.LabelForTier(m_LocalTier);
+            string why = m_DBlockReason;
+            if (why == "")
+            {
+                if (!holding)
+                    why = "Hold controller in hands";
+                else
+                    why = "Wear pilot headset";
+            }
+            l2 = "LOCKED: " + why;
         }
-        string l0 = titleTxt;
-        string l1 = "Mode: " + modeTxt + "   CAM: " + camTxt;
-        string l2 = "Mortars: " + m_DMortars.ToString() + "/" + m_DMortarMax.ToString() + "   Batt: " + Math.Round(m_DBatt).ToString() + "%   Alt: " + Math.Round(m_DAlt).ToString() + "m   Spd: " + Math.Round(m_DSpeed).ToString() + "m/s";
+        else if (m_DId == "")
+            l2 = "Ready: both batteries powered   CAM: " + camTxt;
+
+        string l3 = "Mortars: " + m_DMortars.ToString() + "/" + m_DMortarMax.ToString() + "   Batt: " + Math.Round(m_DBatt).ToString() + "%   Alt: " + Math.Round(m_DAlt).ToString() + "m   Spd: " + Math.Round(m_DSpeed).ToString() + "m/s";
         string fpvTxt = "OFF";
         if (m_FpvActive)
             fpvTxt = "ON";
-        string l3 = "FPV: " + fpvTxt + " (V)   G mortar drop   N cam day/NV/thermal";
-        string l4 = "R deploy/recall   T class (" + ODDroneSpec.LabelForTier(m_LocalTier) + ")   F mode";
-        string l5 = "WASD fly   Q/E yaw   Space climb   Ctrl/C descend";
+        string l4 = "FPV: " + fpvTxt + " (V)   G mortar drop   N cam day/NV/thermal";
+        string l5 = "R deploy/recall   T class (" + ODDroneSpec.LabelForTier(m_LocalTier) + ")   F mode";
+        string l6 = "WASD fly   Q/E yaw   Space climb   Ctrl/C descend";
         array<string> hudVals = new array<string>();
         hudVals.Insert(l0);
         hudVals.Insert(l1);
@@ -305,6 +342,7 @@ class ODClientController
         hudVals.Insert(l3);
         hudVals.Insert(l4);
         hudVals.Insert(l5);
+        hudVals.Insert(l6);
         for (int j = 0; j < m_HudLines.Count() && j < hudVals.Count(); j++)
         {
             TextWidget row = m_HudLines.Get(j);

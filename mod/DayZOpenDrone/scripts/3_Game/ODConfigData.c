@@ -12,6 +12,9 @@ class ODConfigData
     bool bridgeEnabled = true;
     bool allowBridgeGiftKits = true;
     float exportIntervalSec = 2.0;
+    bool gearBatteryDrainEnabled = true;
+    float headsetBatteryLifeSec = 1800.0;
+    float controllerBatteryLifeSec = 2400.0;
     string profileDir = "$profile:DayZDrone";
 
     static string ConfigDir()
@@ -28,6 +31,11 @@ class ODConfigData
         if (FileExist(path))
         {
             JsonFileLoader<ODConfigData>.JsonLoadFile(path, cfg);
+            if (cfg.headsetBatteryLifeSec < 60.0)
+                cfg.headsetBatteryLifeSec = 1800.0;
+            if (cfg.controllerBatteryLifeSec < 60.0)
+                cfg.controllerBatteryLifeSec = 2400.0;
+            JsonFileLoader<ODConfigData>.JsonSaveFile(path, cfg);
             return cfg;
         }
         JsonFileLoader<ODConfigData>.JsonSaveFile(path, cfg);

@@ -1,5 +1,6 @@
 const int OD_RPC_CONTROL = 8821001;
 const int OD_RPC_STATUS = 8821002;
+const string OD_HEADSET_SLOT = "Eyewear";
 
 class ODMath
 {

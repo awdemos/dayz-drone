@@ -2,7 +2,7 @@ class CfgPatches
 {
     class DayZOpenDrone
     {
-        units[] = {"OD_Drone", "OD_DroneTiny", "OD_DroneHeavy", "OD_DroneBabaYaga"};
+        units[] = {"OD_Drone", "OD_DroneTiny", "OD_DroneHeavy", "OD_DroneBabaYaga", "OD_DroneHeadset"};
         weapons[] = {};
         requiredVersion = 0.1;
         requiredAddons[] = {"DZ_Data", "DZ_Scripts"};
@@ -94,9 +94,22 @@ class CfgVehicles
     {
         scope = 2;
         displayName = "Quadcopter Field Controller";
-        descriptionShort = "Hold in hands: R deploy/recall, T drone class, G mortar, N cam day/NV/thermal, V FPV, F mode.";
+        descriptionShort = "Requires Battery9V and worn OD_DroneHeadset (with Battery9V). Hold in hands: R deploy, G mortar, V FPV.";
         model = "dz\gear\radio\unitra_wilga.p3d";
         itemSize[] = {2, 2};
         weight = 450;
+        attachments[] = {"BatteryD"};
+    };
+
+    class OD_DroneHeadset : Inventory_Base
+    {
+        scope = 2;
+        displayName = "Quadcopter Pilot Headset";
+        descriptionShort = "Wear in Eyewear slot with a Battery9V. Required with controller for drone flight; battery lasts ~30 minutes.";
+        model = "dz\gear\radio\WalkieTalkie.p3d";
+        inventorySlot[] = {"Eyewear"};
+        itemSize[] = {2, 1};
+        weight = 320;
+        attachments[] = {"BatteryD"};
     };
 }

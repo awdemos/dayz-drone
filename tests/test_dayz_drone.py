@@ -193,3 +193,54 @@ def test_parse_state_reads_tier_mortar_and_camera_fields():
     assert drones[0].cam_mode == "thermal"
     assert drones[0].mortars == 7
     assert drones[0].mortar_max == 8
+
+
+def test_pilot_gear_and_battery_sdk(tmp_path, monkeypatch):
+    import json
+
+    from sdk.drone_client import DroneBridgeClient
+
+    (tmp_path / "pilot_gear.json").write_text(
+        json.dumps(
+            {
+                "serverTimeMs": 1.0,
+                "players": [
+                    {
+                        "plainId": "123",
+                        "headsetWorn": True,
+                        "headsetBattPct": 97.0,
+                        "ctrlBattPct": 98.0,
+                    }
+                ],
+            }
+        )
+    )
+    client = DroneBridgeClient(str(tmp_path), max_state_age_s=0)
+    gear = client.pilot_gear()
+    assert gear[0]["headsetWorn"] is True
+    assert gear[0]["headsetBattPct"] < gear[0]["ctrlBattPct"]
+
+    seen = {}
+    monkeypatch.setattr(
+        client, "send", lambda action, **kw: seen.update(action=action, **kw) or {"ok": True}
+    )
+    client.set_battery("headset", 0, "123")
+    assert seen["action"] == "set_battery" and seen["param"] == "headset" and seen["value"] == 0
+    client.give_gear("123")
+    assert seen["action"] == "give_gear" and seen["owner"] == "123"
+
+
+def test_complex_formula_and_chain_flagged():
+    from tools.validate_enforce import validate_source
+
+    bad = (
+        "class X { override bool Serialize(Serializer ctx) { return "
+        + " && ".join(f"ctx.Write(a{i})" for i in range(12))
+        + "; } }"
+    )
+    codes = [i.code for i in validate_source(bad, "test.c")]
+    assert "COMPLEX_FORMULA" in codes
+
+    good_lines = "\n".join(f"if (!ctx.Write(a{i})) return false;" for i in range(19))
+    good = "class X { bool F() {\n" + good_lines + "\nreturn true; } }"
+    assert "COMPLEX_FORMULA" not in [i.code for i in validate_source(good, "test.c")]

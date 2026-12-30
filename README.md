@@ -19,7 +19,8 @@ DayZ Open Drone fills that gap:
 ## Features
 
 - Two in-game items plus the flying drone entity:
-  - `OD_DroneController` ("Quadcopter Field Controller") - handheld controller radio; hold it in hands to fly.
+  - `OD_DroneController` ("Quadcopter Field Controller") - handheld controller radio with `BatteryD` battery slot; hold in hands with a `Battery9V` installed.
+  - `OD_DroneHeadset` ("Quadcopter Pilot Headset") - worn pilot headset with `BatteryD` battery slot; equip in the character's native `Eyewear` slot with a `Battery9V` installed.
   - `OD_DroneKit` ("Quadcopter Drone Kit") - deployable hard case for loot tables and kits.
   - `OD_Drone` - the actual quadcopter entity (`House`-based static physics body positioned by the server at 10 Hz with smooth velocity interpolation).
 - **Server-authoritative physics and safety:**
@@ -34,6 +35,14 @@ DayZ Open Drone fills that gap:
 - **Loot table snippet:** `types.xml` included for loot distribution (`OD_DroneKit` and `OD_DroneController`).
 
 ## Live screenshots (DayZ 1.30 local server + client)
+
+Dual gear powered: controller battery and headset battery percentages on HUD (`Ctrl batt: 94%`, `Headset batt: 97%`), flying FPV:
+
+![Powered controller and headset FPV with battery HUD](docs/screenshots/dual-gear-fpv-batteries.jpg)
+
+Headset battery dies mid-flight: drone auto-hovers, FPV camera exits, HUD shows `LOCKED: Headset battery dead` and `Headset batt: 0%`:
+
+![Headset battery dead lockout and FPV exit](docs/screenshots/dual-gear-headset-dead-locked.jpg)
 
 Baba Yaga FPV with the day camera (`Mortars: 8/8` on HUD):
 
@@ -129,6 +138,46 @@ Option B (local admin / test server): use the Python SDK or CLI to give a contro
 python3 sdk/drone_client.py send give_controller --owner 76561198000000000
 ```
 
+## Required control gear and batteries (human pilots)
+
+Human piloting requires **both** pieces of gear with live batteries at the same time:
+
+1. **`OD_DroneController`** held **in hands**, with a vanilla **`Battery9V`** attached (`BatteryD` attachment slot).
+2. **`OD_DroneHeadset`** equipped/worn in the character's native **`Eyewear` slot**, with a vanilla **`Battery9V`** attached (`BatteryD` attachment slot). It uses `Eyewear` rather than `Headgear` so it can be worn together with helmets, and because native DayZ `PlayerBase` inventories reject custom `CfgSlots` attachment slots.
+
+Both items appear in `types.xml` for loot spawning (`OD_DroneController`, `OD_DroneHeadset`). `Battery9V` is a standard vanilla DayZ battery item found on loot routes; players insert or remove it in inventory like any radio/optics battery.
+
+### Battery drain lifetimes
+- **Headset battery max lifetime: ~30 minutes (1800s)** from a full `Battery9V`, draining while the headset is worn.
+- **Controller battery max lifetime: ~40 minutes (2400s)** from a full `Battery9V`, draining while the controller is on the player (in hands or in inventory, so pocketing it does not pause drain).
+- Partially used batteries last proportionally less (drain consumes a fixed fraction of each battery's max energy per real second via `Battery9V.GetCompEM().ConsumeEnergy(...)`). Items lying on the ground (not carried by a player) do not drain.
+- Server config fields in `$profile:DayZDrone/config.json` (written with these defaults and re-saved on startup):
+  - `gearBatteryDrainEnabled` (`true`)
+  - `headsetBatteryLifeSec` (`1800.0`, clamped to >=60s)
+  - `controllerBatteryLifeSec` (`2400.0`, clamped to >=60s)
+
+### Lockout and fail-safe behavior
+- Deploy, recall, manual flight axes, FPV camera, mortar drops, autopilot mode changes, and camera pod changes are **all blocked** unless both items and both charged batteries are present (checked on both client input and authoritative server RPC).
+- If either headset or controller loses power, runs out of battery, or is removed mid-flight, the server immediately switches the human's active drone to altitude-hold **`hover`**, records `lastResult = "auto-hover: <reason>"`, pushes a status update, and the client **exits FPV camera view** and disables flight keys.
+- The HUD shows a 7-line panel whenever the controller is held or headset worn:
+  - `Ctrl batt` and `Headset batt` percentages (or `missing`)
+  - `LOCKED: <reason>` when control is blocked (for example `LOCKED: Headset battery dead` or `LOCKED: Hold controller in hands`), or live mode and camera mode when ready
+- Replacing a battery or re-equipping gear restores `controlOk` on the next status push (under a second); the hovering drone can then be flown or recalled again without losing it.
+- Pure AI drones launched over the bridge (`deploy_ai` with an `ai:` tag) do not need human gear items. Bridge `deploy_human` launches a human-owned drone which then obeys the human control lockouts.
+
+### Gear and battery bridge administration
+
+| Action | Targeting | Extra fields | Result |
+|---|---|---|---|
+| `give_gear` | `owner` = human plainId | `param` optional `"nobat"` to omit batteries | Equips headset in `Eyewear` slot and puts controller in hands, each with a fresh `Battery9V` by default |
+| `give_headset` | `owner` = human plainId | `param` optional `"nobat"` | Equips `OD_DroneHeadset` with battery |
+| `give_controller` | `owner` = human plainId | none | Puts `OD_DroneController` in hands (with a fresh `Battery9V` attached by default) |
+| `set_battery` | `owner` = human plainId | `param` = `"headset"` or `"controller"`, `value` = percent `0..100` | Sets attached battery charge to exact percent (0 simulates a dead battery immediately) |
+
+Runtime telemetry: `$profile:DayZDrone/pilot_gear.json` is exported every `exportIntervalSec` (2s) with `players` array entries: `plainId`, `name`, `controllerOnPlayer`, `controllerInHands`, `headsetWorn`, `ctrlBattPct` (fractional float), `headsetBattPct` (fractional float), `controlOk` (0/1 in DayZ JSON), and `blockReason`.
+
+Python SDK helpers: `bridge.give_gear(plain_id)`, `bridge.give_headset(plain_id)`, `bridge.set_battery("headset", 0, plain_id)`, `bridge.pilot_gear()`.
+
 ## Drone classes (tiers)
 
 Select a tier on a handheld controller with `T` (takes effect on the next `R` deploy), or pass `param` as tier name (`tiny`, `recon`, `heavy`, `babayaga`) to bridge `deploy_ai` or `deploy_human`.
@@ -184,7 +233,7 @@ Runtime directory: `$profile:DayZDrone/` (on this host `/var/home/a/dayz-server/
 
 Files:
 - `config.json`: generated on server start. Tunable fields:
-  `maxSpeedMs` (14), `maxClimbMs` (6), `maxYawDegPerSec` (95), `maxAltAgl` (45), `minAltAgl` (1.4), `controlRangeMeters` (300), `batteryDrainPctPerMin` (1.5), `hoverDampFactor` (0.8), `maxManualDurationSec` (12), `bridgeEnabled` (true), `allowBridgeGiftKits` (true), `exportIntervalSec` (2.0). Edit and restart the server (or reload) to apply.
+  `maxSpeedMs` (14), `maxClimbMs` (6), `maxYawDegPerSec` (95), `maxAltAgl` (45), `minAltAgl` (1.4), `controlRangeMeters` (300), `gearBatteryDrainEnabled` (true), `headsetBatteryLifeSec` (1800), `controllerBatteryLifeSec` (2400), `batteryDrainPctPerMin` (1.5, drone onboard battery), `hoverDampFactor` (0.8), `maxManualDurationSec` (12), `bridgeEnabled` (true), `allowBridgeGiftKits` (true), `exportIntervalSec` (2.0). Edit and restart the server (or reload) to apply.
 - `drone_cmd.json` (input, atomic replace): one `ODBridgeCommand` object per write with monotonically increasing `seq`:
   - Single-slot mailbox: each command is a single JSON object that stays on disk until replaced. Always wait for `bridgeSeq` ack (the SDK `send` does this) before sending the next command; do not send commands while the server main thread is blocked during startup CE initialization.
   - Fields: `seq` (int), `owner` (string: pilot plainId for humans, or any logical tag like `"ai:scout1"` for AI drones), `action` (string), `droneId` (string, optional specific drone ID), `param` (string), `x`, `y`, `z` (floats), `value` (float), `fwd`, `strafe`, `climb`, `yawRate` (floats, -1..1).
@@ -294,6 +343,18 @@ Tested on a local Linux `DayZServer` (1.30) and a Proton client connected with `
   - `G` twice dropped 2 mortar rounds (`mortars` 8 -> 6, 2 `Plastic_Explosive_Ammo` ground impact explosions logged at `SurfaceY`).
   - `R` recall landed and auto-despawned the drone. Bridge `deploy_human` and `set_camera` (`night`, `thermal`) on a human pilot's drone were also verified live.
 
+## v0.3 live verification (2026-12-30, DayZ 1.30)
+
+Tested live on the local Linux server and Frost client:
+- Server and client compiled all modules with **zero `SCRIPT (E)` compile or runtime errors**.
+- `give_gear` put `OD_DroneHeadset` into the native `Eyewear` slot (`headsetWorn: 1`), controller in hands (`controllerInHands: 1`), batteries in both `BatteryD` slots, and set `controlOk: 1`.
+- **Measured drain over 30s** with exact fractional percentages: headset drained at `0.05706 %/s` and controller at `0.04280 %/s` (ratio `1.333`, exact match to `2400s / 1800s` for the 30-minute headset and 40-minute controller lifetimes; both tracked ~97.3% of wall-clock dt under heavy host CPU load).
+- Keyboard `R` with both gear powered launched a drone (`fly`), `V` opened FPV, and HUD showed `Ctrl batt: 94%   Headset batt: 97%` (`docs/screenshots/dual-gear-fpv-batteries.jpg`).
+- Killing headset battery via bridge `set_battery headset 0` produced `controlOk: 0`, `blockReason: "Headset battery dead"`, `0.0` battery %, auto-switched the flying drone to `hover` (`auto-hover: Headset battery dead` in server log), and exited FPV on the client showing `LOCKED: Headset battery dead` (`docs/screenshots/dual-gear-headset-dead-locked.jpg`).
+- Killing controller battery produced `Controller battery dead`; holding `W` for 2.5s moved the drone `0.0m` (coordinates unchanged before and after).
+- Restoring both batteries returned `controlOk: 1`, and pressing `R` landed and despawned the drone cleanly (`[]` remaining for pilot).
+- Also fixed Enforce `Formula too complex` compile failure when extending `ODStatusParam` `Serialize`/`Deserializer` `&&` chains past ~16 terms (now per-field `if (!ctx.Write(x)) return false;` statements, plus a `COMPLEX_FORMULA` check in `tools/validate_enforce.py`).
+
 ## Known limitations
 
 - Model reuse: the drone body uses a vanilla hard electronics case model (`electronicCase.p3d`) so the mod builds and runs without proprietary `.p3d` binaries. A custom quad model with rotors can be dropped into `config.cpp` by replacing `model` in `OD_Drone` (and retargeting `scope`/bounds). The controller uses the vanilla Wilga radio model and the kit uses `Protector_Case.p3d`.
@@ -302,6 +363,8 @@ Tested on a local Linux `DayZServer` (1.30) and a Proton client connected with `
 - Payload drop spawns a fresh item of `param` class on the ground rather than detaching a physical backpack object; use standard consumable/gear class names (`Pear`, `BandageDressing`, etc.).
 - Mortar rounds check ground impact against terrain height (`SurfaceY`); they do not raycast building roofs, so a round dropped directly above a building interior falls to terrain height before exploding.
 - `night` camera pod uses vanilla night-tuned NVG exposure (`NV_DEFAULT_OPTICS`, +7.0 exposure), intended for dark/nighttime scenes.
+- Headset occupies the native `Eyewear` slot, so eyewear/glasses must be removed while wearing the pilot headset (helmets in `Headgear` can be worn normally).
+- Controller batteries drain whenever the controller is carried on the player; to store a controller long-term without battery drain, detach its `Battery9V` (or drop it).
 
 ## License
 

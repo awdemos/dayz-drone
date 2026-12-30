@@ -69,6 +69,7 @@ def validate_source(text: str, name: str = "<memory>") -> list[Issue]:
     stack: list[tuple[str, int]] = []
     pairs = {"}": "{", ")": "(", "]": "["}
     in_block_comment = False
+    stmt_buf = ""
 
     for lineno, raw in enumerate(text.splitlines(), start=1):
         if any(ord(c) > 127 for c in raw):
@@ -123,6 +124,21 @@ def validate_source(text: str, name: str = "<memory>") -> list[Issue]:
             )
 
         for ch in code:
+            if ch == ";":
+                if stmt_buf.count("&&") > 10:
+                    issues.append(
+                        Issue(
+                            name,
+                            lineno,
+                            "COMPLEX_FORMULA",
+                            "statement has >10 && terms; avoid Formula too complex",
+                        )
+                    )
+                stmt_buf = ""
+            elif ch in "{}":
+                stmt_buf = ""
+            else:
+                stmt_buf += ch
             if ch in "{([":
                 stack.append((ch, lineno))
             elif ch in "}])":

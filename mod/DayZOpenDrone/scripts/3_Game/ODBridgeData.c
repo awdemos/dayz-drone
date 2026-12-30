@@ -37,3 +37,22 @@ class ODBatchDroneState
     ref array<int> mortars = new array<int>();
     ref array<int> mortarMax = new array<int>();
 }
+
+class ODPilotGearEntry
+{
+    string plainId = "";
+    string name = "";
+    bool controllerOnPlayer = false;
+    bool controllerInHands = false;
+    bool headsetWorn = false;
+    float ctrlBattPct = -1.0;
+    float headsetBattPct = -1.0;
+    bool controlOk = false;
+    string blockReason = "";
+}
+
+class ODPilotGearBatch
+{
+    float serverTimeMs = 0.0;
+    ref array<ref ODPilotGearEntry> players = new array<ref ODPilotGearEntry>();
+}

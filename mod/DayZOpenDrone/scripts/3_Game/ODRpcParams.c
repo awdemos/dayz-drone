@@ -19,12 +19,32 @@ class ODInputParam : Param
 
     override bool Serialize(Serializer ctx)
     {
-        return ctx.Write(fwd) && ctx.Write(strafe) && ctx.Write(climb) && ctx.Write(yawRate) && ctx.Write(action) && ctx.Write(param);
+        if (!ctx.Write(fwd))
+            return false;
+        if (!ctx.Write(strafe))
+            return false;
+        if (!ctx.Write(climb))
+            return false;
+        if (!ctx.Write(yawRate))
+            return false;
+        if (!ctx.Write(action))
+            return false;
+        return ctx.Write(param);
     }
 
     override bool Deserializer(Serializer ctx)
     {
-        return ctx.Read(fwd) && ctx.Read(strafe) && ctx.Read(climb) && ctx.Read(yawRate) && ctx.Read(action) && ctx.Read(param);
+        if (!ctx.Read(fwd))
+            return false;
+        if (!ctx.Read(strafe))
+            return false;
+        if (!ctx.Read(climb))
+            return false;
+        if (!ctx.Read(yawRate))
+            return false;
+        if (!ctx.Read(action))
+            return false;
+        return ctx.Read(param);
     }
 }
 
@@ -45,6 +65,10 @@ class ODStatusParam : Param
     int mortarCount;
     int mortarMax;
     float bodyScale;
+    float ctrlBattPct = -1.0;
+    float headsetBattPct = -1.0;
+    bool controlOk = false;
+    string blockReason = "";
 
     void ODStatusParam()
     {
@@ -52,11 +76,83 @@ class ODStatusParam : Param
 
     override bool Serialize(Serializer ctx)
     {
-        return ctx.Write(x) && ctx.Write(y) && ctx.Write(z) && ctx.Write(yaw) && ctx.Write(battery) && ctx.Write(altAgl) && ctx.Write(speed) && ctx.Write(droneId) && ctx.Write(mode) && ctx.Write(camMode) && ctx.Write(classLabel) && ctx.Write(tier) && ctx.Write(mortarCount) && ctx.Write(mortarMax) && ctx.Write(bodyScale);
+        if (!ctx.Write(x))
+            return false;
+        if (!ctx.Write(y))
+            return false;
+        if (!ctx.Write(z))
+            return false;
+        if (!ctx.Write(yaw))
+            return false;
+        if (!ctx.Write(battery))
+            return false;
+        if (!ctx.Write(altAgl))
+            return false;
+        if (!ctx.Write(speed))
+            return false;
+        if (!ctx.Write(droneId))
+            return false;
+        if (!ctx.Write(mode))
+            return false;
+        if (!ctx.Write(camMode))
+            return false;
+        if (!ctx.Write(classLabel))
+            return false;
+        if (!ctx.Write(tier))
+            return false;
+        if (!ctx.Write(mortarCount))
+            return false;
+        if (!ctx.Write(mortarMax))
+            return false;
+        if (!ctx.Write(bodyScale))
+            return false;
+        if (!ctx.Write(ctrlBattPct))
+            return false;
+        if (!ctx.Write(headsetBattPct))
+            return false;
+        if (!ctx.Write(controlOk))
+            return false;
+        return ctx.Write(blockReason);
     }
 
     override bool Deserializer(Serializer ctx)
     {
-        return ctx.Read(x) && ctx.Read(y) && ctx.Read(z) && ctx.Read(yaw) && ctx.Read(battery) && ctx.Read(altAgl) && ctx.Read(speed) && ctx.Read(droneId) && ctx.Read(mode) && ctx.Read(camMode) && ctx.Read(classLabel) && ctx.Read(tier) && ctx.Read(mortarCount) && ctx.Read(mortarMax) && ctx.Read(bodyScale);
+        if (!ctx.Read(x))
+            return false;
+        if (!ctx.Read(y))
+            return false;
+        if (!ctx.Read(z))
+            return false;
+        if (!ctx.Read(yaw))
+            return false;
+        if (!ctx.Read(battery))
+            return false;
+        if (!ctx.Read(altAgl))
+            return false;
+        if (!ctx.Read(speed))
+            return false;
+        if (!ctx.Read(droneId))
+            return false;
+        if (!ctx.Read(mode))
+            return false;
+        if (!ctx.Read(camMode))
+            return false;
+        if (!ctx.Read(classLabel))
+            return false;
+        if (!ctx.Read(tier))
+            return false;
+        if (!ctx.Read(mortarCount))
+            return false;
+        if (!ctx.Read(mortarMax))
+            return false;
+        if (!ctx.Read(bodyScale))
+            return false;
+        if (!ctx.Read(ctrlBattPct))
+            return false;
+        if (!ctx.Read(headsetBattPct))
+            return false;
+        if (!ctx.Read(controlOk))
+            return false;
+        return ctx.Read(blockReason);
     }
 }

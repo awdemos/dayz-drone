@@ -13,6 +13,9 @@ class ODDroneManager
     protected int m_LastBridgeSeq = 0;
     protected int m_TickCount = 0;
     protected float m_LastTickMs = 0.0;
+    protected float m_LastBatteryMs = 0.0;
+    protected float m_LastGearStatusMs = 0.0;
+    protected float m_LastBlockLogMs = 0.0;
     protected string m_LastBridgeResult = "idle";
 
     static ODDroneManager GetInstance()
@@ -47,6 +50,8 @@ class ODDroneManager
         m_StateTimer.Run(m_Cfg.exportIntervalSec, this, "ExportState", null, true);
 
         m_LastTickMs = GetGame().GetTime();
+        m_LastBatteryMs = m_LastTickMs;
+        m_LastGearStatusMs = m_LastTickMs;
         ExportState();
         Print("[DayZOpenDrone] Server drone manager started (0.1s flight tick, bridge at $profile:DayZDrone/)");
     }
@@ -196,6 +201,27 @@ class ODDroneManager
         ODInputParam inP = new ODInputParam();
         if (!ctx.Read(inP))
             return;
+
+        string blockWhy = "";
+        if (!CanPilotHuman(pb, blockWhy))
+        {
+            ODDroneFlight bDrone = FindDroneForOwner(pb.GetIdentity().GetPlainId());
+            if (bDrone)
+            {
+                bDrone.lastResult = "control blocked: " + blockWhy;
+                SendPilotStatus(bDrone);
+            }
+            else
+            {
+                SendIdleStatusToPlayer(pb);
+            }
+            if (GetGame().GetTime() - m_LastBlockLogMs > 4000.0)
+            {
+                m_LastBlockLogMs = GetGame().GetTime();
+                Print("[DayZOpenDrone] Pilot " + pb.GetIdentity().GetPlainName() + " control blocked: " + blockWhy);
+            }
+            return;
+        }
 
         if (inP.action != "")
         {
@@ -507,28 +533,272 @@ class ODDroneManager
         }
     }
 
-    void GiveControllerToPlayer(PlayerBase pb)
+    EntityAI FindAttachedBattery(EntityAI item)
+    {
+        if (!item || !item.GetInventory())
+            return null;
+        return item.GetInventory().FindAttachment(InventorySlots.GetSlotIdFromString("BatteryD"));
+    }
+
+    float BatteryPctOf(EntityAI item)
+    {
+        EntityAI batt = FindAttachedBattery(item);
+        if (!batt || !batt.GetCompEM())
+            return -1.0;
+        return batt.GetCompEM().GetEnergy0To1() * 100.0;
+    }
+
+    void DrainBatteryOfItem(EntityAI item, float lifeSec, float elapsedSec)
+    {
+        if (!m_Cfg.gearBatteryDrainEnabled || lifeSec <= 1.0)
+            return;
+        EntityAI batt = FindAttachedBattery(item);
+        if (!batt || !batt.GetCompEM())
+            return;
+        float maxE = batt.GetCompEM().GetEnergyMax();
+        if (maxE <= 0.0 || batt.GetCompEM().GetEnergy() <= 0.0)
+            return;
+        batt.GetCompEM().ConsumeEnergy(maxE * (elapsedSec / lifeSec));
+    }
+
+    EntityAI FindWornHeadset(PlayerBase pb)
+    {
+        if (!pb || !pb.GetInventory())
+            return null;
+        return pb.GetInventory().FindAttachment(InventorySlots.GetSlotIdFromString(OD_HEADSET_SLOT));
+    }
+
+    EntityAI FindControllerOnPlayer(PlayerBase pb)
+    {
+        if (!pb || !pb.GetInventory())
+            return null;
+        EntityAI hands = pb.GetHumanInventory().GetEntityInHands();
+        if (hands && hands.GetType() == "OD_DroneController")
+            return hands;
+        array<EntityAI> items = new array<EntityAI>();
+        pb.GetInventory().EnumerateInventory(InventoryTraversalType.PREORDER, items);
+        for (int i = 0; i < items.Count(); i++)
+        {
+            EntityAI it = items.Get(i);
+            if (it && it.GetType() == "OD_DroneController")
+                return it;
+        }
+        return null;
+    }
+
+    bool CanPilotHuman(PlayerBase pb, out string reason)
+    {
+        reason = "";
+        if (!pb || !pb.GetInventory())
+        {
+            reason = "Player unavailable";
+            return false;
+        }
+        EntityAI hands = pb.GetHumanInventory().GetEntityInHands();
+        if (!hands || hands.GetType() != "OD_DroneController")
+        {
+            reason = "Hold controller in hands";
+            return false;
+        }
+        EntityAI hs = FindWornHeadset(pb);
+        if (!hs)
+        {
+            reason = "Wear pilot headset in Eyewear slot";
+            return false;
+        }
+        EntityAI cBatt = FindAttachedBattery(hands);
+        if (!cBatt)
+        {
+            reason = "Controller battery missing";
+            return false;
+        }
+        EntityAI hBatt = FindAttachedBattery(hs);
+        if (!hBatt)
+        {
+            reason = "Headset battery missing";
+            return false;
+        }
+        if (cBatt.GetCompEM() && cBatt.GetCompEM().GetEnergy() <= 0.0)
+        {
+            reason = "Controller battery dead";
+            return false;
+        }
+        if (hBatt.GetCompEM() && hBatt.GetCompEM().GetEnergy() <= 0.0)
+        {
+            reason = "Headset battery dead";
+            return false;
+        }
+        return true;
+    }
+
+    void FillGearOnStatus(PlayerBase pb, ODStatusParam st)
+    {
+        string reason = "";
+        bool ok = CanPilotHuman(pb, reason);
+        EntityAI hands = pb.GetHumanInventory().GetEntityInHands();
+        EntityAI hs = FindWornHeadset(pb);
+        st.ctrlBattPct = BatteryPctOf(hands);
+        if (st.ctrlBattPct < 0.0 && hands && hands.GetType() != "OD_DroneController")
+            st.ctrlBattPct = BatteryPctOf(FindControllerOnPlayer(pb));
+        st.headsetBattPct = BatteryPctOf(hs);
+        st.controlOk = ok;
+        st.blockReason = reason;
+    }
+
+    void SendIdleStatusToPlayer(PlayerBase pb)
+    {
+        if (!pb || !pb.GetIdentity())
+            return;
+        ODStatusParam st = new ODStatusParam();
+        st.droneId = "";
+        st.mode = "idle";
+        st.camMode = "day";
+        st.tier = GetSelectedTier(pb.GetIdentity().GetPlainId());
+        st.classLabel = ODDroneSpec.LabelForTier(st.tier);
+        st.mortarCount = 0;
+        st.mortarMax = 0;
+        FillGearOnStatus(pb, st);
+        GetGame().RPCSingleParam(pb, OD_RPC_STATUS, st, false, pb.GetIdentity());
+    }
+
+    void TickPilotGear(float nowMs)
+    {
+        if (m_LastBatteryMs <= 0.0)
+            m_LastBatteryMs = nowMs;
+        if (nowMs - m_LastBatteryMs >= 1000.0)
+        {
+            float elapsed = (nowMs - m_LastBatteryMs) * 0.001;
+            elapsed = ODMath.ClampFloat(elapsed, 0.05, 3.0);
+            m_LastBatteryMs = nowMs;
+            array<Man> all = new array<Man>();
+            GetGame().GetPlayers(all);
+            for (int i = 0; i < all.Count(); i++)
+            {
+                PlayerBase pb = PlayerBase.Cast(all.Get(i));
+                if (!pb)
+                    continue;
+                DrainBatteryOfItem(FindControllerOnPlayer(pb), m_Cfg.controllerBatteryLifeSec, elapsed);
+                DrainBatteryOfItem(FindWornHeadset(pb), m_Cfg.headsetBatteryLifeSec, elapsed);
+            }
+        }
+        if (nowMs - m_LastGearStatusMs >= 1000.0)
+        {
+            m_LastGearStatusMs = nowMs;
+            array<Man> players = new array<Man>();
+            GetGame().GetPlayers(players);
+            for (int j = 0; j < players.Count(); j++)
+            {
+                PlayerBase p2 = PlayerBase.Cast(players.Get(j));
+                if (!p2 || !p2.GetIdentity())
+                    continue;
+                if (FindDroneForOwner(p2.GetIdentity().GetPlainId()) == null)
+                {
+                    if (FindControllerOnPlayer(p2) || FindWornHeadset(p2))
+                        SendIdleStatusToPlayer(p2);
+                }
+            }
+        }
+    }
+
+    void GiveControllerToPlayer(PlayerBase pb, bool withBattery = true)
     {
         if (!pb)
             return;
-        EntityAI curHands = pb.GetHumanInventory().GetEntityInHands();
-        if (curHands)
+        EntityAI existingOnPlayer = null;
+        array<EntityAI> items = new array<EntityAI>();
+        pb.GetInventory().EnumerateInventory(InventoryTraversalType.PREORDER, items);
+        for (int i = 0; i < items.Count(); i++)
         {
-            vector dropPos = pb.GetPosition();
-            Object spare = GetGame().CreateObject(curHands.GetType(), Vector(dropPos[0] + 0.6, dropPos[1] + 0.3, dropPos[2] + 0.6), false, true);
-            if (spare)
-                GetGame().ObjectDelete(curHands);
+            if (items.Get(i) && items.Get(i).GetType() == "OD_DroneController")
+            {
+                existingOnPlayer = items.Get(i);
+                break;
+            }
         }
-        vector pos = pb.GetPosition();
-        EntityAI kit = EntityAI.Cast(GetGame().CreateObject("OD_DroneController", Vector(pos[0], pos[1] + 0.5, pos[2]), false, true));
+        EntityAI kit = existingOnPlayer;
+        if (kit && !FindAttachedBattery(kit))
+        {
+            kit.GetInventory().CreateAttachment("Battery9V");
+            if (!FindAttachedBattery(kit))
+            {
+                GetGame().ObjectDelete(kit);
+                kit = null;
+            }
+        }
+        if (!kit)
+        {
+            vector pos = pb.GetPosition();
+            kit = EntityAI.Cast(GetGame().CreateObject("OD_DroneController", Vector(pos[0], pos[1] + 0.5, pos[2]), false, true));
+        }
         bool inHands = false;
         if (kit)
         {
+            if (withBattery && !FindAttachedBattery(kit))
+                kit.GetInventory().CreateAttachment("Battery9V");
             pb.ServerTakeEntityToHands(kit);
             EntityAI afterHands = pb.GetHumanInventory().GetEntityInHands();
             inHands = afterHands == kit;
         }
-        Print("[DayZOpenDrone] Gave OD_DroneController to " + pb.GetIdentity().GetPlainName() + " inHands=" + inHands.ToString());
+        Print("[DayZOpenDrone] Gave OD_DroneController to " + pb.GetIdentity().GetPlainName() + " withBattery=" + withBattery.ToString());
+        SendIdleStatusToPlayer(pb);
+    }
+
+    void GiveHeadsetToPlayer(PlayerBase pb, bool withBattery = true)
+    {
+        if (!pb)
+            return;
+        EntityAI hs = FindWornHeadset(pb);
+        if (!hs)
+        {
+            int slotId = InventorySlots.GetSlotIdFromString(OD_HEADSET_SLOT);
+            EntityAI curInSlot = pb.GetInventory().FindAttachment(slotId);
+            if (curInSlot)
+            {
+                vector dp = pb.GetPosition();
+                Object spare = GetGame().CreateObject(curInSlot.GetType(), Vector(dp[0] + 0.6, dp[1] + 0.3, dp[2] + 0.6), false, true);
+                if (spare)
+                    GetGame().ObjectDelete(curInSlot);
+            }
+            hs = pb.GetInventory().CreateAttachmentEx("OD_DroneHeadset", slotId);
+        }
+        if (hs && withBattery && !FindAttachedBattery(hs))
+            hs.GetInventory().CreateAttachment("Battery9V");
+        string wornStr = "false";
+        if (hs)
+            wornStr = "true";
+        Print("[DayZOpenDrone] Gave OD_DroneHeadset to " + pb.GetIdentity().GetPlainName() + " worn=" + wornStr + " slotId=" + InventorySlots.GetSlotIdFromString(OD_HEADSET_SLOT).ToString());
+        SendIdleStatusToPlayer(pb);
+    }
+
+    bool SetGearBatteryPct(PlayerBase pb, string kind, float pct)
+    {
+        if (!pb)
+            return false;
+        string k = kind;
+        k.ToLower();
+        EntityAI item = null;
+        if (k == "headset" || k == "hs")
+            item = FindWornHeadset(pb);
+        else
+            item = FindControllerOnPlayer(pb);
+        EntityAI batt = FindAttachedBattery(item);
+        if (!batt || !batt.GetCompEM())
+            return false;
+        float maxE = batt.GetCompEM().GetEnergyMax();
+        float targetE = maxE * ODMath.ClampFloat(pct, 0.0, 100.0) / 100.0;
+        float curE = batt.GetCompEM().GetEnergy();
+        batt.GetCompEM().AddEnergy(targetE - curE);
+        Print("[DayZOpenDrone] Set " + k + " battery for " + pb.GetIdentity().GetPlainName() + " to " + pct.ToString() + "% (now " + batt.GetCompEM().GetEnergy0To100().ToString() + "%)");
+        return true;
+    }
+
+    void GiveGearToPlayer(PlayerBase pb, bool withBatteries = true)
+    {
+        if (!pb)
+            return;
+        GiveHeadsetToPlayer(pb, withBatteries);
+        GiveControllerToPlayer(pb, withBatteries);
+        SendIdleStatusToPlayer(pb);
     }
 
     void TickFlight()
@@ -540,6 +810,7 @@ class ODDroneManager
         float dt = (nowMs - m_LastTickMs) * 0.001;
         m_LastTickMs = nowMs;
         dt = ODMath.ClampFloat(dt, 0.02, 0.5);
+        TickPilotGear(nowMs);
 
         for (int i = m_Drones.Count() - 1; i >= 0; i--)
         {
@@ -548,6 +819,23 @@ class ODDroneManager
             {
                 m_Drones.Remove(i);
                 continue;
+            }
+
+            if (d.isHumanPilot)
+            {
+                PlayerBase hp = FindHumanByPlainId(d.pilotId);
+                string hwWhy = "";
+                if (!CanPilotHuman(hp, hwWhy) && d.mode != "hover" && d.mode != "land" && d.mode != "landed")
+                {
+                    d.mode = "hover";
+                    d.cmdFwd = 0.0;
+                    d.cmdStrafe = 0.0;
+                    d.cmdClimb = 0.0;
+                    vector pcur = d.entity.GetPosition();
+                    d.targetAltAgl = ODMath.ClampFloat(pcur[1] - GetGame().SurfaceY(pcur[0], pcur[2]), d.minAltAgl, d.maxAltAgl);
+                    d.lastResult = "auto-hover: " + hwWhy;
+                    Print("[DayZOpenDrone] Drone " + d.id + " auto-hover: " + hwWhy);
+                }
             }
 
             StepDrone(d, dt, nowMs);
@@ -781,6 +1069,7 @@ class ODDroneManager
         st.mortarCount = d.mortarCount;
         st.mortarMax = d.mortarMax;
         st.bodyScale = d.bodyScale;
+        FillGearOnStatus(pb, st);
         GetGame().RPCSingleParam(pb, OD_RPC_STATUS, st, false, pb.GetIdentity());
     }
 
@@ -847,10 +1136,52 @@ class ODDroneManager
                 m_LastBridgeResult = "player not found for deploy_human";
             }
         }
+        else if (cmd.action == "set_battery")
+        {
+            PlayerBase sbp = FindHumanByPlainId(cmd.owner);
+            if (sbp)
+            {
+                if (SetGearBatteryPct(sbp, cmd.param, cmd.value))
+                    m_LastBridgeResult = "battery set for " + cmd.param;
+                else
+                    m_LastBridgeResult = "battery not found for " + cmd.param;
+                SendIdleStatusToPlayer(sbp);
+            }
+            else
+            {
+                m_LastBridgeResult = "player not found for set_battery";
+            }
+        }
         else if (cmd.action == "set_class")
         {
             SetSelectedTier(cmd.owner, cmd.param);
             m_LastBridgeResult = "selected drone class: " + GetSelectedTier(cmd.owner);
+        }
+        else if (cmd.action == "give_gear")
+        {
+            PlayerBase gg = FindHumanByPlainId(cmd.owner);
+            if (gg)
+            {
+                GiveGearToPlayer(gg, cmd.param != "nobat");
+                m_LastBridgeResult = "gave controller, headset, and batteries";
+            }
+            else
+            {
+                m_LastBridgeResult = "player not found for give_gear";
+            }
+        }
+        else if (cmd.action == "give_headset")
+        {
+            PlayerBase gh = FindHumanByPlainId(cmd.owner);
+            if (gh)
+            {
+                GiveHeadsetToPlayer(gh, cmd.param != "nobat");
+                m_LastBridgeResult = "gave headset with battery";
+            }
+            else
+            {
+                m_LastBridgeResult = "player not found for give_headset";
+            }
         }
         else if (cmd.action == "give_controller")
         {
@@ -945,6 +1276,34 @@ class ODDroneManager
         batch.moveTicks = m_TickCount;
         batch.serverTimeMs = GetGame().GetTime();
         JsonFileLoader<ODBatchDroneState>.JsonSaveFile(ODConfigData.ConfigDir() + "/drone_state.json", batch);
+
+        ODPilotGearBatch gearBatch = new ODPilotGearBatch();
+        gearBatch.serverTimeMs = GetGame().GetTime();
+        array<Man> gearPlayers = new array<Man>();
+        GetGame().GetPlayers(gearPlayers);
+        for (int g = 0; g < gearPlayers.Count(); g++)
+        {
+            PlayerBase gp = PlayerBase.Cast(gearPlayers.Get(g));
+            if (!gp || !gp.GetIdentity())
+                continue;
+            EntityAI ctrl = FindControllerOnPlayer(gp);
+            EntityAI hs = FindWornHeadset(gp);
+            if (!ctrl && !hs && !FindDroneForOwner(gp.GetIdentity().GetPlainId()))
+                continue;
+            ODPilotGearEntry entry = new ODPilotGearEntry();
+            entry.plainId = gp.GetIdentity().GetPlainId();
+            entry.name = gp.GetIdentity().GetPlainName();
+            entry.controllerOnPlayer = ctrl != null;
+            entry.headsetWorn = hs != null;
+            entry.controllerInHands = gp.GetHumanInventory().GetEntityInHands() != null && gp.GetHumanInventory().GetEntityInHands().GetType() == "OD_DroneController";
+            entry.ctrlBattPct = BatteryPctOf(ctrl);
+            entry.headsetBattPct = BatteryPctOf(hs);
+            string why = "";
+            entry.controlOk = CanPilotHuman(gp, why);
+            entry.blockReason = why;
+            gearBatch.players.Insert(entry);
+        }
+        JsonFileLoader<ODPilotGearBatch>.JsonSaveFile(ODConfigData.ConfigDir() + "/pilot_gear.json", gearBatch);
     }
 }
 
