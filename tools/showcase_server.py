@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import signal
 import subprocess
 import threading
@@ -161,6 +162,9 @@ poll();
 """
 
 
+_POSITION_RE = re.compile(r"Position: ([-0-9]+),([-0-9]+).*Geometry: (\d+)x(\d+)", re.S)
+
+
 class FrameGrabber:
     def __init__(self) -> None:
         self.frame = self._placeholder()
@@ -202,7 +206,7 @@ class FrameGrabber:
         env = dict(os.environ, DISPLAY=DISPLAY, WAYLAND_DISPLAY="")
         try:
             out = (
-                subprocess.check_output([XDOTOOL, "search", "--name", "DayZ"], env=env, timeout=5)
+                subprocess.check_output([XDOTOOL, "search", "--onlyvisible", "--name", "^DayZ$"], env=env, timeout=5)
                 .decode()
                 .split()
             )
@@ -211,17 +215,20 @@ class FrameGrabber:
             for wid in out:
                 try:
                     geo = subprocess.check_output(
-                        [XDOTOOL, "getwindowgeometry", "--shell", wid], env=env, timeout=5
+                        [XDOTOOL, "getwindowgeometry", wid], env=env, timeout=5
                     ).decode()
-                    vals = dict(line.split("=", 1) for line in geo.splitlines() if "=" in line)
-                    w = min(int(vals["WIDTH"]), int(os.environ.get("DRONE_STREAM_MAX_W", "1600")))
-                    h = min(int(vals["HEIGHT"]), int(os.environ.get("DRONE_STREAM_MAX_H", "900")))
-                    if w < 800 or h < 450:
+                    m = _POSITION_RE.search(geo)
+                    if not m:
+                        continue
+                    gx, gy, gw, gh = (int(v) for v in m.groups())
+                    w = min(gw - 4, int(os.environ.get("DRONE_STREAM_MAX_W", "1594")))
+                    h = min(gh - 4, int(os.environ.get("DRONE_STREAM_MAX_H", "848")))
+                    if w < 800 or h < 450 or gy < 30:
                         continue
                     area = w * h
                     if area > best_area:
                         best_area = area
-                        best = (int(vals["X"]), int(vals["Y"]), w, h)
+                        best = (gx + 2, gy + 2, w, h)
                 except Exception:
                     continue
             return best
@@ -244,13 +251,13 @@ class FrameGrabber:
                 "-draw_mouse",
                 "0",
                 "-video_size",
-                f"{w}x{h}",
+                "1920x1080",
                 "-framerate",
-                "8",
+                "15",
                 "-i",
-                f"{DISPLAY}+{x}+{y}",
+                f"{DISPLAY}.0+0,0",
                 "-vf",
-                f"scale={STREAM_WIDTH}:-2",
+                f"crop={w}:{h}:{x}:{y},scale={STREAM_WIDTH}:-2",
                 "-q:v",
                 "4",
                 "-c:v",

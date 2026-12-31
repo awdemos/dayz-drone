@@ -106,6 +106,15 @@ dist/@DayZOpenDrone/
   Addons/DayZOpenDrone.pbo
 ```
 
+Chase-camera visuals use real multirotor models from workshop item `2988099206` (EVG Drones) rather than composite parts. Download that item in Steam, then generate the asset-only PBO (models, materials, and textures only, original `evg_drones` prefix kept) with:
+
+```bash
+python3 tools/extract_drone_assets.py --src-pbo /path/to/2988099206/Addons/evg_drones.pbo
+python3 tools/build_mod.py
+```
+
+`build_mod.py` copies `assets/OD_EVGModels.pbo` (gitignored) into `dist/@DayZOpenDrone/Addons/` alongside `DayZOpenDrone.pbo`. Copy both PBOs into the client and server `@DayZOpenDrone/Addons/` folders so the multirotor models and their textures load.
+
 ## Install on a DayZ server and client
 
 ### Server (server admin)
