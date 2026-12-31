@@ -72,8 +72,7 @@ class ODLocalDroneVis
         else if (tierIdx == 3)
             bcls = "OD_DroneBabaYaga";
         body = GetGame().CreateObject(bcls, Vector(0, -500, 0), true, false, false);
-        if (tierIdx == 3)
-            seat = GetGame().CreateObject("OD_RideSeat", Vector(0, -500, 0), true, false, false);
+
         for (int rc = 0; rc < nRotors; rc++)
         {
             Object ba = GetGame().CreateObject("OD_RotorPod", Vector(0, -500, 0), true, false, false);
@@ -134,14 +133,16 @@ class ODLocalDroneVis
         {
             float fdx = ODMath.SinDeg(curYaw);
             float fdz = ODMath.CosDeg(curYaw);
-            seat.SetPosition(Vector(curPos[0] + fdz * 0.0 + (-fdx * 0.15), curPos[1] + 0.11, curPos[2] + (-fdz * 0.15)));
-            seat.SetAngles(Vector(curYaw, 0.0, 0.0));
+            vector scPos = Vector(curPos[0] + (-fdx * 0.15), curPos[1] + 0.11, curPos[2] + (-fdz * 0.15));
+            seat.SetPosition(scPos);
+            seat.SetAngles(Vector(curYaw + 180.0, 0.0, 0.0));
             seat.SetScale(1.0);
         }
 
         int n = builtCount;
         float nf = n;
         float bladeDia = 2.0 * rotorRing * ODMath.SinDeg(180.0 / nf) * 0.86;
+        float pScale = podScale * 0.42;
         float spokeScaleY = (rotorRing * 1.08) / 0.85;
         float bladeScaleY = bladeDia / 0.85;
         float armY = curPos[1] + (bodyScale * 0.06);
@@ -157,7 +158,7 @@ class ODLocalDroneVis
             {
                 pod.SetPosition(Vector(curPos[0] + dx * rotorRing, armY, curPos[2] + dz * rotorRing));
                 pod.SetAngles(Vector(ang, 0.0, 0.0));
-                pod.SetScale(podScale);
+                pod.SetScale(pScale);
             }
 
             Object spk = spokes.Get(i);
@@ -179,7 +180,7 @@ class ODLocalDroneVis
             float baz = ODMath.CosDeg(ba);
             vector uba = Vector(bax, 0.0, baz);
             vector sideA = Vector(baz, 0.0, -bax);
-            float podTopY = armY + (podScale * 0.36) + 0.08;
+            float podTopY = armY + (pScale * 0.36) + 0.08;
             vector bpA = Vector(curPos[0] + dx * rotorRing, podTopY, curPos[2] + dz * rotorRing);
             bma[0] = uba * (bladeDia / 0.45);
             bma[1] = sideA * 0.55;
@@ -230,6 +231,9 @@ class ODClientController
     protected bool m_DChaseCam = false;
     protected bool m_SitOnMount = false;
     protected float m_LastSitTryMs = 0.0;
+    protected bool m_LastSitPlayOk = false;
+    protected bool m_ChaseUiClean = false;
+    protected float m_LastRiderLogMs = 0.0;
     protected bool m_SmoothCamInit = false;
     protected float m_DYawOffT = 0.0;
     protected float m_DDistT = 24.0;
@@ -348,6 +352,17 @@ class ODClientController
         {
             if (m_LocalViss.Get(i).id == vid)
                 return m_LocalViss.Get(i);
+        }
+        return null;
+    }
+
+    ODLocalDroneVis FindMotherLocalVis()
+    {
+        for (int mi = 0; mi < m_LocalViss.Count(); mi++)
+        {
+            ODLocalDroneVis v = m_LocalViss.Get(mi);
+            if (v.builtTier == 3)
+                return v;
         }
         return null;
     }
@@ -568,16 +583,59 @@ class ODClientController
 
         if (m_SitOnMount && m_DSpectate)
         {
+            UIManager uim = GetGame().GetUIManager();
+            if (uim && !m_ChaseUiClean)
+            {
+                m_ChaseUiClean = true;
+                uim.ShowCursor(false);
+                uim.ScreenFadeOut(0.5);
+            }
+            vector mpc = Vector(m_Dx, m_Dy, m_Dz);
+            ODLocalDroneVis mv = FindMotherLocalVis();
+            if (mv != null)
+            {
+                mpc = mv.curPos;
+                float dirX = ODMath.SinDeg(mv.curYaw);
+                float dirZ = ODMath.CosDeg(mv.curYaw);
+                float sx = mpc[0];
+                float sy = mpc[1] + 0.13;
+                float sz = mpc[2];
+                vector pbp0 = pb.GetPosition();
+                float dxp = pbp0[0] - sx;
+                float dzp = pbp0[2] - sz;
+                if (Math.AbsFloat(pbp0[1] - sy) > 0.22 || (dxp * dxp + dzp * dzp) > 0.04)
+                    pb.SetPosition(Vector(sx, sy, sz));
+            }
             EmoteManager pem = pb.GetEmoteManager();
-            if (pem && pb.IsAlive() && nowMs - m_LastSitTryMs > 2500.0 && !pem.IsEmotePlaying())
+            bool startedNow = false;
+            if (pem && pb.IsAlive() && nowMs - m_LastSitTryMs > 2000.0 && !pb.GetCommand_Action())
             {
                 m_LastSitTryMs = nowMs;
-                pem.CreateEmoteCBFromMenu(EmoteConstants.ID_EMOTE_SITA);
+                if (pb.IsFalling())
+                    pb.StartCommand_Move();
+                m_LastSitPlayOk = pem.PlayEmote(EmoteConstants.ID_EMOTE_SITA);
+                startedNow = m_LastSitPlayOk;
+            }
+            if (nowMs - m_LastRiderLogMs > 2000.0)
+            {
+                m_LastRiderLogMs = nowMs;
+                bool ep = false;
+                bool cpA = false;
+                if (pem)
+                {
+                    ep = pem.IsEmotePlaying();
+                    cpA = pem.CanPlayEmote(EmoteConstants.ID_EMOTE_SITA);
+                }
+                vector pbp = pb.GetPosition();
+                Print("[ODSIT] emPlay=" + ep.ToString() + " actionCmd=" + (pb.GetCommand_Action() != null).ToString() + " lastOk=" + m_LastSitPlayOk.ToString() + " canPlay=" + cpA.ToString() + " fall=" + pb.IsFalling().ToString() + " pbY=" + pbp[1].ToString() + " mpY=" + mpc[1].ToString());
             }
         }
 
         if (!m_DChaseCam)
+        {
             m_SmoothCamInit = false;
+            m_ChaseUiClean = false;
+        }
         if (m_DSpectate)
         {
             if (m_DChaseCam)

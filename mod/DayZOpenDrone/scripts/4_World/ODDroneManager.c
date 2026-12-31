@@ -1576,8 +1576,16 @@ class ODDroneManager
         float dirX = ODMath.SinDeg(d.yaw);
         float dirZ = ODMath.CosDeg(d.yaw);
         float footY = lidY + d.riderYOffset;
-        rp.SetPosition(Vector(p[0] + dirX * d.riderBackOff, footY, p[2] + dirZ * d.riderBackOff));
-        rp.SetDirection(Vector(ODMath.SinDeg(d.yaw), 0.0, ODMath.CosDeg(d.yaw)));
+        vector rtarget = Vector(p[0] + (dirX * d.riderBackOff), footY, p[2] + (dirZ * d.riderBackOff));
+        vector rcur = rp.GetPosition();
+        float rdx = rcur[0] - rtarget[0];
+        float rdz = rcur[2] - rtarget[2];
+        if (Math.AbsFloat(rcur[1] - rtarget[1]) > 0.2 || (rdx * rdx + rdz * rdz) > 0.04)
+            rp.SetPosition(rtarget);
+        vector rdir = rp.GetDirection();
+        float cdot = (rdir[0] * dirX) + (rdir[2] * dirZ);
+        if (cdot < 0.966)
+            rp.SetDirection(Vector(dirX, 0.0, dirZ));
     }
 
     void BuildStatusForDrone(ODDroneFlight d, ODStatusParam st)

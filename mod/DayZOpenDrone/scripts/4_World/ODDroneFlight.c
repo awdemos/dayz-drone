@@ -43,8 +43,8 @@ class ODDroneFlight
     float bladeScale = 0.85;
     float podScale = 0.45;
     float riderHeight = 0.45;
-    float riderYOffset = 0.38;
-    float riderBackOff = -0.15;
+    float riderYOffset = 0.02;
+    float riderBackOff = 0.0;
     float rotorPhase = 0.0;
     float hoverAbsY = 0.0;
     string riderPlainId = "";
