@@ -1522,8 +1522,8 @@ class ODDroneManager
         vector hitC = Vector(0, 0, 0);
         vector hitD = Vector(0, 1, 0);
         int hitComp = 0;
-        bool rayOk = DayZPhysics.RaycastRV(rayA, rayB, hitC, hitD, hitComp);
-        if (rayOk)
+        bool rayOk = DayZPhysics.RaycastRV(rayA, rayB, hitC, hitD, hitComp, null, null, rp, false, false, ObjIntersectView);
+        if (rayOk && hitC[1] > (p[1] - 0.25) && hitC[1] < (p[1] + 2.0))
             footY = hitC[1] + 0.03;
         rp.SetPosition(Vector(p[0], footY, p[2]));
         rp.SetDirection(Vector(ODMath.SinDeg(d.yaw), 0.0, ODMath.CosDeg(d.yaw)));
