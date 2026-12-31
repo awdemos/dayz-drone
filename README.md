@@ -272,6 +272,8 @@ Files:
 | `drop_mortar` | `droneId` or `owner` | none | Releases one mortar round from the drone's rack; falls with gravity and explodes on ground impact |
 | `set_camera` | `droneId` or `owner` | `param` = `day` / `night` / `thermal` | Sets camera pod mode (synced to pilot FPV and HUD) |
 | `cycle_camera` | `droneId` or `owner` | none | Cycles camera pod `day` -> `night` -> `thermal` -> `day` |
+| `set_battery` | `owner` = human plainId, or `param` = `drone` with `droneId` (`"all"` for every drone) | `value` = percent, `param` = `controller` / `headset` / `drone` | Sets gear or drone onboard battery percentage directly |
+| `set_battery_drain` | none | `param` = `off` disables onboard battery drain (and charges all drones to 100%) or `on` restores normal drain | Showcase/staging helper: with drain off, drones never auto-land from low battery |
 | `load_payload` | `droneId` or `owner` | `param` = item class name or `mortars` to refill mortar rack | Stores item payload label on drone, or refills mortar rounds to class max |
 | `drop_payload` | `droneId` or `owner` | `param` = item class (optional override) | Spawns payload item on ground below drone and clears payload |
 
@@ -396,6 +398,13 @@ A stdlib-only Python web viewer and looping AI mission runner lives at `tools/sh
 systemctl --user start dayz-drone-showcase.service   # starts the stream and mission loop
 systemctl --user stop dayz-drone-showcase.service    # restores original agent_goal.json, disables spectator FPV, cleans up drones
 systemctl --user enable dayz-drone-showcase.service  # optional: auto-start on login
+```
+
+To stage the static hero showcase (battery drain off, mother ship with seated pilot over the hotel, escort formation, chase cam, hero camera preset):
+
+```bash
+python3 tools/setup_showcase_scene.py                 # set up the live scene
+python3 tools/setup_showcase_scene.py --capture-dir /tmp/shots   # also capture hero/alt/close stills
 ```
 
 Open in a browser on this machine:

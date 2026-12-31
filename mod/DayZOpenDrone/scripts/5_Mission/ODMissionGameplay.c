@@ -401,15 +401,15 @@ class ODClientController
                 newCb.EnableCancelCondition(false);
             }
         }
+        // Hard position lock: SetAligning alone does not translate the pilot root while
+        // the SITA action is running, so drive SetPosition directly whenever the seat moves.
+        if (d2 > 0.04)
+            pPilot.SetPosition(seatW);
         EmoteCB actCb = EmoteCB.Cast(pPilot.GetCommand_Action());
         if (actCb)
         {
             vector dirW = Vector(ODMath.SinDeg(syaw), 0.0, ODMath.CosDeg(syaw));
             actCb.SetAligning(seatW, dirW);
-        }
-        else if (d2 > 0.04)
-        {
-            pPilot.SetPosition(seatW);
         }
         float nowMs = GetGame().GetTime();
         if (nowMs - m_PilotLogMs > 3000.0)

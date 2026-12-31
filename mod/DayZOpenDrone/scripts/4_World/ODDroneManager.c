@@ -33,6 +33,7 @@ class ODDroneManager
     protected string m_SpectatorDroneId = "";
     protected string m_SpectatorTarget = "auto";
     protected float m_LastSpectatorIdleMs = 0.0;
+    protected bool m_BatteryDrainEnabled = true;
     protected bool m_HoldEnabled = false;
     protected string m_HoldPlainId = "";
     protected vector m_HoldPos = Vector(0, 0, 0);
@@ -968,6 +969,22 @@ class ODDroneManager
         return true;
     }
 
+    int SetDroneBatteryPct(string droneId, float pct)
+    {
+        int n = 0;
+        for (int i = 0; i < m_Drones.Count(); i++)
+        {
+            ODDroneFlight d = m_Drones.Get(i);
+            if (!d)
+                continue;
+            if (droneId != "" && droneId != "all" && d.id != droneId)
+                continue;
+            d.battery = ODMath.ClampFloat(pct, 0.0, 100.0);
+            n++;
+        }
+        return n;
+    }
+
     void GiveGearToPlayer(PlayerBase pb, bool withBatteries = true)
     {
         if (!pb)
@@ -1521,13 +1538,16 @@ class ODDroneManager
         d.UpdateRotorVisuals();
         UpdateRiderOnDrone(d);
 
-        float drain = m_Cfg.batteryDrainPctPerMin * (dt / 60.0);
-        d.battery = ODMath.ClampFloat(d.battery - drain, 0.0, 100.0);
-        if (d.battery <= 0.01 && d.mode != "land" && d.mode != "landed")
+        if (m_BatteryDrainEnabled)
         {
-            d.mode = "land";
-            d.despawnOnLand = false;
-            d.lastResult = "battery empty; forced landing";
+            float drain = m_Cfg.batteryDrainPctPerMin * (dt / 60.0);
+            d.battery = ODMath.ClampFloat(d.battery - drain, 0.0, 100.0);
+            if (d.battery <= 0.01 && d.mode != "land" && d.mode != "landed")
+            {
+                d.mode = "land";
+                d.despawnOnLand = false;
+                d.lastResult = "battery empty; forced landing";
+            }
         }
 
         if (d.pilotId != "" && d.controlRange > 10.0 && d.isHumanPilot)
@@ -2383,18 +2403,42 @@ class ODDroneManager
         }
         else if (cmd.action == "set_battery")
         {
-            PlayerBase sbp = FindHumanByPlainId(cmd.owner);
-            if (sbp)
+            if (cmd.param == "drone")
             {
-                if (SetGearBatteryPct(sbp, cmd.param, cmd.value))
-                    m_LastBridgeResult = "battery set for " + cmd.param;
+                int nDb = SetDroneBatteryPct(cmd.droneId, cmd.value);
+                if (nDb > 0)
+                    m_LastBridgeResult = "drone battery set to " + cmd.value.ToString() + " for " + nDb.ToString() + " drone(s)";
                 else
-                    m_LastBridgeResult = "battery not found for " + cmd.param;
-                SendIdleStatusToPlayer(sbp);
+                    m_LastBridgeResult = "no drone matched for set_battery drone";
             }
             else
             {
-                m_LastBridgeResult = "player not found for set_battery";
+                PlayerBase sbp = FindHumanByPlainId(cmd.owner);
+                if (sbp)
+                {
+                    if (SetGearBatteryPct(sbp, cmd.param, cmd.value))
+                        m_LastBridgeResult = "battery set for " + cmd.param;
+                    else
+                        m_LastBridgeResult = "battery not found for " + cmd.param;
+                    SendIdleStatusToPlayer(sbp);
+                }
+                else
+                {
+                    m_LastBridgeResult = "player not found for set_battery";
+                }
+            }
+        }
+        else if (cmd.action == "set_battery_drain")
+        {
+            m_BatteryDrainEnabled = cmd.param != "off";
+            if (m_BatteryDrainEnabled)
+            {
+                m_LastBridgeResult = "battery drain on";
+            }
+            else
+            {
+                int nCharged = SetDroneBatteryPct("all", 100.0);
+                m_LastBridgeResult = "battery drain off; charged " + nCharged.ToString() + " drone(s) to 100";
             }
         }
         else if (cmd.action == "set_class")
