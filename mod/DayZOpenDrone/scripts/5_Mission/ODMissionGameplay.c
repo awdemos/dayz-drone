@@ -3,6 +3,7 @@ class ODLocalDroneVis
 {
     string id = "";
     Object body = null;
+    Object seat = null;
     ref array<Object> bladesA = new array<Object>();
     ref array<Object> bladesB = new array<Object>();
     ref array<Object> pods = new array<Object>();
@@ -45,6 +46,11 @@ class ODLocalDroneVis
             GetGame().ObjectDelete(body);
             body = null;
         }
+        if (alsoBody && seat)
+        {
+            GetGame().ObjectDelete(seat);
+            seat = null;
+        }
         inited = false;
     }
 
@@ -66,6 +72,8 @@ class ODLocalDroneVis
         else if (tierIdx == 3)
             bcls = "OD_DroneBabaYaga";
         body = GetGame().CreateObject(bcls, Vector(0, -500, 0), true, false, false);
+        if (tierIdx == 3)
+            seat = GetGame().CreateObject("OD_RideSeat", Vector(0, -500, 0), true, false, false);
         for (int rc = 0; rc < nRotors; rc++)
         {
             Object ba = GetGame().CreateObject("OD_RotorPod", Vector(0, -500, 0), true, false, false);
@@ -122,6 +130,14 @@ class ODLocalDroneVis
         body.SetPosition(curPos);
         body.SetAngles(Vector(curYaw, 0.0, 0.0));
         body.SetScale(bodyScale);
+        if (builtTier == 3 && seat)
+        {
+            float fdx = ODMath.SinDeg(curYaw);
+            float fdz = ODMath.CosDeg(curYaw);
+            seat.SetPosition(Vector(curPos[0] + fdz * 0.0 + (-fdx * 0.15), curPos[1] + 0.11, curPos[2] + (-fdz * 0.15)));
+            seat.SetAngles(Vector(curYaw, 0.0, 0.0));
+            seat.SetScale(1.0);
+        }
 
         int n = builtCount;
         float nf = n;
@@ -212,6 +228,8 @@ class ODClientController
     protected bool m_DControlOk = false;
     protected bool m_DSpectate = false;
     protected bool m_DChaseCam = false;
+    protected bool m_SitOnMount = false;
+    protected float m_LastSitTryMs = 0.0;
     protected bool m_SmoothCamInit = false;
     protected float m_DYawOffT = 0.0;
     protected float m_DDistT = 24.0;
@@ -304,6 +322,7 @@ class ODClientController
         m_DControlOk = st.controlOk;
         m_DSpectate = st.spectate;
         m_DChaseCam = st.chaseCam;
+        m_SitOnMount = st.sitOnMount;
         m_DYawOffT = st.camYawOff;
         if (st.camDist > 0.5)
             m_DDistT = st.camDist;
@@ -546,6 +565,16 @@ class ODClientController
         m_PrevG = nowG;
         m_PrevN = nowN;
         m_PrevT = nowT;
+
+        if (m_SitOnMount && m_DSpectate)
+        {
+            EmoteManager pem = pb.GetEmoteManager();
+            if (pem && pb.IsAlive() && nowMs - m_LastSitTryMs > 2500.0 && !pem.IsEmotePlaying())
+            {
+                m_LastSitTryMs = nowMs;
+                pem.CreateEmoteCBFromMenu(EmoteConstants.ID_EMOTE_SITA);
+            }
+        }
 
         if (!m_DChaseCam)
             m_SmoothCamInit = false;

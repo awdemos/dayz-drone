@@ -150,27 +150,32 @@ class ODDroneManager
         d.mortarCount = d.mortarMax;
         d.mortarAmmo = ODDroneSpec.MortarAmmoFor(tier);
         d.rotorCount = 4;
-        d.rotorRing = 1.05;
-        d.bladeScale = 0.85;
-        d.podScale = 0.45;
+        d.rotorRing = 1.9;
+        d.bladeScale = 1.0;
+        d.podScale = 0.65;
         d.riderHeight = 0.4;
+        d.bodyScale = 1.5;
+        if (tier == "tiny")
+            d.bodyScale = 1.1;
+        else if (tier == "heavy")
+            d.bodyScale = 2.2;
         if (tier == "tiny")
         {
             d.rotorCount = 4;
-            d.rotorRing = 0.5;
-            d.bladeScale = 0.45;
-            d.podScale = 0.28;
+            d.rotorRing = 1.35;
+            d.bladeScale = 0.8;
+            d.podScale = 0.5;
             d.riderHeight = 0.25;
         }
         else if (tier == "heavy")
         {
             d.rotorCount = 6;
-            d.rotorRing = 1.75;
-            d.bladeScale = 1.15;
-            d.podScale = 0.7;
+            d.rotorRing = 2.7;
+            d.bladeScale = 1.3;
+            d.podScale = 0.85;
             d.riderHeight = 0.65;
         }
-        else if (tier == "babayaga")
+        if (tier == "babayaga")
         {
             d.bodyScale = 3.6;
             d.rotorCount = 8;
@@ -1559,7 +1564,7 @@ class ODDroneManager
             return;
         }
         vector p = d.entity.GetPosition();
-        float footY = p[1] + d.riderHeight;
+        float lidY = p[1] + 0.11;
         vector rayA = Vector(p[0], p[1] + 3.0, p[2]);
         vector rayB = Vector(p[0], p[1] - 0.4, p[2]);
         vector hitC = Vector(0, 0, 0);
@@ -1567,8 +1572,11 @@ class ODDroneManager
         int hitComp = 0;
         bool rayOk = DayZPhysics.RaycastRV(rayA, rayB, hitC, hitD, hitComp, null, null, rp, false, false, ObjIntersectView);
         if (rayOk && hitC[1] > (p[1] - 0.2) && hitC[1] < (p[1] + 1.5))
-            footY = hitC[1] + 0.02;
-        rp.SetPosition(Vector(p[0], footY, p[2]));
+            lidY = hitC[1];
+        float dirX = ODMath.SinDeg(d.yaw);
+        float dirZ = ODMath.CosDeg(d.yaw);
+        float footY = lidY + d.riderYOffset;
+        rp.SetPosition(Vector(p[0] + dirX * d.riderBackOff, footY, p[2] + dirZ * d.riderBackOff));
         rp.SetDirection(Vector(ODMath.SinDeg(d.yaw), 0.0, ODMath.CosDeg(d.yaw)));
     }
 
@@ -1591,6 +1599,7 @@ class ODDroneManager
         st.mortarCount = d.mortarCount;
         st.mortarMax = d.mortarMax;
         st.bodyScale = d.bodyScale;
+        st.sitOnMount = d.riderPlainId != "";
     }
 
     void SendPilotStatus(ODDroneFlight d)
@@ -1701,6 +1710,7 @@ class ODDroneManager
                 stc.bodyScale = cm.bodyScale;
                 stc.spectate = true;
                 stc.chaseCam = true;
+                stc.sitOnMount = cm.riderPlainId != "";
                 stc.camYawOff = m_CamYawOff;
                 stc.camDist = m_CamDist;
                 stc.camHeight = m_CamHeight;
@@ -2024,6 +2034,10 @@ class ODDroneManager
                 if (cmd.yawRate != 0.0)
                     rd.yaw = cmd.yawRate;
                 float hoverTarget = rd.entity.GetPosition()[1] + 5.0;
+                if (cmd.fwd != 0.0)
+                    rd.riderYOffset = cmd.fwd;
+                if (cmd.strafe != 0.0)
+                    rd.riderBackOff = cmd.strafe;
                 if (cmd.value > 0.5)
                     hoverTarget = cmd.value;
                 rd.hoverAbsY = hoverTarget;

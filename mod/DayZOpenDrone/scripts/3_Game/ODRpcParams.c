@@ -74,6 +74,7 @@ class ODStatusParam : Param
     float camYawOff = 0.0;
     float camDist = 22.0;
     float camHeight = 4.0;
+    bool sitOnMount = false;
 
     void ODStatusParam()
     {
@@ -127,7 +128,9 @@ class ODStatusParam : Param
             return false;
         if (!ctx.Write(camDist))
             return false;
-        return ctx.Write(camHeight);
+        if (!ctx.Write(camHeight))
+            return false;
+        return ctx.Write(sitOnMount);
     }
 
     override bool Deserializer(Serializer ctx)
@@ -178,7 +181,9 @@ class ODStatusParam : Param
             return false;
         if (!ctx.Read(camDist))
             return false;
-        return ctx.Read(camHeight);
+        if (!ctx.Read(camHeight))
+            return false;
+        return ctx.Read(sitOnMount);
     }
 }
 

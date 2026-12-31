@@ -84,6 +84,12 @@ class CfgVehicles
         model = "dz\gear\tools\Crowbar.p3d";
     };
 
+    class OD_RideSeat : House
+    {
+        scope = 1;
+        model = "dz\structures\residential\misc\Misc_Chair_Plastic.p3d";
+    };
+
     class OD_RideBody : House
     {
         scope = 1;
