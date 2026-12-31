@@ -590,44 +590,19 @@ class ODClientController
                 uim.ShowCursor(false);
                 uim.ScreenFadeOut(0.5);
             }
-            vector mpc = Vector(m_Dx, m_Dy, m_Dz);
-            ODLocalDroneVis mv = FindMotherLocalVis();
-            if (mv != null)
-            {
-                mpc = mv.curPos;
-                float dirX = ODMath.SinDeg(mv.curYaw);
-                float dirZ = ODMath.CosDeg(mv.curYaw);
-                float sx = mpc[0];
-                float sy = mpc[1] + 0.13;
-                float sz = mpc[2];
-                vector pbp0 = pb.GetPosition();
-                float dxp = pbp0[0] - sx;
-                float dzp = pbp0[2] - sz;
-                if (Math.AbsFloat(pbp0[1] - sy) > 0.22 || (dxp * dxp + dzp * dzp) > 0.04)
-                    pb.SetPosition(Vector(sx, sy, sz));
-            }
-            EmoteManager pem = pb.GetEmoteManager();
-            bool startedNow = false;
-            if (pem && pb.IsAlive() && nowMs - m_LastSitTryMs > 2000.0 && !pb.GetCommand_Action())
-            {
-                m_LastSitTryMs = nowMs;
-                if (pb.IsFalling())
-                    pb.StartCommand_Move();
-                m_LastSitPlayOk = pem.PlayEmote(EmoteConstants.ID_EMOTE_SITA);
-                startedNow = m_LastSitPlayOk;
-            }
-            if (nowMs - m_LastRiderLogMs > 2000.0)
+            if (nowMs - m_LastRiderLogMs > 1000.0)
             {
                 m_LastRiderLogMs = nowMs;
-                bool ep = false;
-                bool cpA = false;
-                if (pem)
+                array<Object> sobjs = new array<Object>();
+                GetGame().GetObjectsAtPosition(Vector(m_Dx, m_Dy, m_Dz), 10.0, sobjs, null);
+                for (int si = 0; si < sobjs.Count(); si++)
                 {
-                    ep = pem.IsEmotePlaying();
-                    cpA = pem.CanPlayEmote(EmoteConstants.ID_EMOTE_SITA);
+                    Object so = sobjs.Get(si);
+                    if (so && Transport.Cast(so))
+                        so.SetInvisible(true);
                 }
-                vector pbp = pb.GetPosition();
-                Print("[ODSIT] emPlay=" + ep.ToString() + " actionCmd=" + (pb.GetCommand_Action() != null).ToString() + " lastOk=" + m_LastSitPlayOk.ToString() + " canPlay=" + cpA.ToString() + " fall=" + pb.IsFalling().ToString() + " pbY=" + pbp[1].ToString() + " mpY=" + mpc[1].ToString());
+                vector pbvp = pb.GetPosition();
+                Print("[ODVEH] inVeh=" + (pb.GetCommand_Vehicle() != null).ToString() + " pbPos=" + pbvp.ToString() + " mD=" + m_Dx.ToString() + "," + m_Dy.ToString() + "," + m_Dz.ToString());
             }
         }
 

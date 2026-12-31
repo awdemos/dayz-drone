@@ -1573,19 +1573,30 @@ class ODDroneManager
         bool rayOk = DayZPhysics.RaycastRV(rayA, rayB, hitC, hitD, hitComp, null, null, rp, false, false, ObjIntersectView);
         if (rayOk && hitC[1] > (p[1] - 0.2) && hitC[1] < (p[1] + 1.5))
             lidY = hitC[1];
-        float dirX = ODMath.SinDeg(d.yaw);
-        float dirZ = ODMath.CosDeg(d.yaw);
-        float footY = lidY + d.riderYOffset;
-        vector rtarget = Vector(p[0] + (dirX * d.riderBackOff), footY, p[2] + (dirZ * d.riderBackOff));
-        vector rcur = rp.GetPosition();
-        float rdx = rcur[0] - rtarget[0];
-        float rdz = rcur[2] - rtarget[2];
-        if (Math.AbsFloat(rcur[1] - rtarget[1]) > 0.2 || (rdx * rdx + rdz * rdz) > 0.04)
-            rp.SetPosition(rtarget);
-        vector rdir = rp.GetDirection();
-        float cdot = (rdir[0] * dirX) + (rdir[2] * dirZ);
-        if (cdot < 0.966)
-            rp.SetDirection(Vector(dirX, 0.0, dirZ));
+        Transport sv = Transport.Cast(d.seatVeh);
+        if (sv)
+        {
+            sv.SetAllowDamage(false);
+            sv.SetInvisible(true);
+            sv.SetAngles(Vector(d.yaw, 0.0, 0.0));
+            vector smat[4];
+            sv.CrewTransformWS(0, smat);
+            vector spt = smat[3];
+            vector vcur = sv.GetPosition();
+            float wantY = lidY + 0.04;
+            float vx = vcur[0] + (p[0] - spt[0]);
+            float vy = vcur[1] + (wantY - spt[1]);
+            float vz = vcur[2] + (p[2] - spt[2]);
+            sv.SetPosition(Vector(vx, vy, vz));
+            sv.SetAngles(Vector(d.yaw, 0.0, 0.0));
+            if (!rp.GetCommand_Vehicle())
+            {
+                sv.CrewGetIn(rp, 0);
+                if (!rp.GetCommand_Vehicle())
+                    rp.StartCommand_Vehicle(sv, 0, sv.GetSeatAnimationType(0));
+            }
+            return;
+        }
     }
 
     void BuildStatusForDrone(ODDroneFlight d, ODStatusParam st)
@@ -2052,7 +2063,26 @@ class ODDroneManager
                 rd.targetAltAgl = hoverTarget - GetGame().SurfaceY(rd.entity.GetPosition()[0], rd.entity.GetPosition()[2]);
                 rd.mode = "hover";
                 rd.lastResult = "player riding drone (hover)";
-                m_LastBridgeResult = "rider " + cmd.owner + " mounted on " + rd.id;
+                Transport sv0 = Transport.Cast(rd.seatVeh);
+                if (!sv0)
+                {
+                    Object sobj = GetGame().CreateObject("CivilianSedan", rd.entity.GetPosition(), false, true, true);
+                    rd.seatVeh = sobj;
+                    sv0 = Transport.Cast(sobj);
+                }
+                bool inVehNow = false;
+                if (sv0)
+                {
+                    sv0.SetAllowDamage(false);
+                    sv0.SetInvisible(true);
+                    sv0.SetAngles(Vector(rd.yaw, 0.0, 0.0));
+                    sv0.SetPosition(Vector(rd.entity.GetPosition()[0], rd.entity.GetPosition()[1] + 0.05, rd.entity.GetPosition()[2]));
+                    sv0.CrewGetIn(rrp, 0);
+                    if (!rrp.GetCommand_Vehicle())
+                        rrp.StartCommand_Vehicle(sv0, 0, sv0.GetSeatAnimationType(0));
+                    inVehNow = rrp.GetCommand_Vehicle() != null;
+                }
+                m_LastBridgeResult = "rider " + cmd.owner + " mounted on " + rd.id + " vehCmd=" + inVehNow.ToString() + " seatCrewSize=" + (sv0 ? sv0.CrewSize() : -1).ToString();
                 Print("[DayZOpenDrone] " + m_LastBridgeResult + " hoverY=" + hoverTarget.ToString());
             }
             else
@@ -2067,6 +2097,13 @@ class ODDroneManager
                 dd = FindDroneById(cmd.droneId);
             if (dd)
             {
+                Transport ddsv = Transport.Cast(dd.seatVeh);
+                if (ddsv)
+                {
+                    ddsv.CrewGetOut(0);
+                    GetGame().ObjectDelete(dd.seatVeh);
+                    dd.seatVeh = null;
+                }
                 if (dd.riderStartPos[0] != 0.0 || dd.riderStartPos[2] != 0.0)
                 {
                     PlayerBase rdp = FindHumanByPlainId(cmd.owner);
@@ -2363,6 +2400,12 @@ class ODDroneManager
             else if (cmd.action == "despawn")
             {
                 m_LastBridgeResult = "despawned drone " + target.id;
+                Transport tdsv = Transport.Cast(target.seatVeh);
+                if (tdsv)
+                    tdsv.CrewGetOut(0);
+                if (target.seatVeh)
+                    GetGame().ObjectDelete(target.seatVeh);
+                target.seatVeh = null;
                 target.DeleteRotorVisuals();
                 if (target.entity)
                     GetGame().ObjectDelete(target.entity);
