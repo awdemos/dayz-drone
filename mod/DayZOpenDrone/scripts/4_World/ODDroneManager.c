@@ -2081,7 +2081,7 @@ class ODDroneManager
             PlayerBase hideP = FindHumanByPlainId(cmd.owner);
             if (hideP)
                 hideP.SetInvisible(true);
-            if (nprd && npnprd.entity)
+            if (nprd && nprd.entity)
             {
                 if (cmd.yawRate != 0.0)
                     nprd.yaw = cmd.yawRate;
