@@ -598,8 +598,9 @@ class ODClientController
                 for (int si = 0; si < sobjs.Count(); si++)
                 {
                     Object so = sobjs.Get(si);
-                    if (so && Transport.Cast(so))
-                        so.SetInvisible(true);
+                    Transport tcar = Transport.Cast(so);
+                    if (tcar)
+                        tcar.SetInvisible(true);
                 }
                 vector pbvp = pb.GetPosition();
                 Print("[ODVEH] inVeh=" + (pb.GetCommand_Vehicle() != null).ToString() + " pbPos=" + pbvp.ToString() + " mD=" + m_Dx.ToString() + "," + m_Dy.ToString() + "," + m_Dz.ToString());
