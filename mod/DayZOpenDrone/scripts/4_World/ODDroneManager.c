@@ -2082,7 +2082,10 @@ class ODDroneManager
                         rrp.StartCommand_Vehicle(sv0, 0, sv0.GetSeatAnimationType(0));
                     inVehNow = rrp.GetCommand_Vehicle() != null;
                 }
-                m_LastBridgeResult = "rider " + cmd.owner + " mounted on " + rd.id + " vehCmd=" + inVehNow.ToString() + " seatCrewSize=" + (sv0 ? sv0.CrewSize() : -1).ToString();
+                int scSz = -1;
+                if (sv0)
+                    scSz = sv0.CrewSize();
+                m_LastBridgeResult = "rider " + cmd.owner + " mounted on " + rd.id + " vehCmd=" + inVehNow.ToString() + " seatCrewSize=" + scSz.ToString();
                 Print("[DayZOpenDrone] " + m_LastBridgeResult + " hoverY=" + hoverTarget.ToString());
             }
             else
