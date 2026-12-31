@@ -1,3 +1,11 @@
+class ODFollowBotBatch
+{
+    ref array<string> ids = new array<string>();
+    ref array<float> posX = new array<float>();
+    ref array<float> posY = new array<float>();
+    ref array<float> posZ = new array<float>();
+}
+
 class ODDroneManager
 {
     protected static ref ODDroneManager s_Instance;
@@ -34,6 +42,9 @@ class ODDroneManager
     protected string m_SpectatorTarget = "auto";
     protected float m_LastSpectatorIdleMs = 0.0;
     protected bool m_BatteryDrainEnabled = true;
+    protected string m_FollowBotId = "";
+    protected float m_FollowLastReadMs = 0.0;
+    protected vector m_FollowCachedPos = Vector(0, 0, 0);
     protected bool m_HoldEnabled = false;
     protected string m_HoldPlainId = "";
     protected vector m_HoldPos = Vector(0, 0, 0);
@@ -1750,6 +1761,37 @@ class ODDroneManager
         }
     }
 
+    bool GetBotWorldPos(string bid, out vector pos)
+    {
+        pos = Vector(0, 0, 0);
+        string bpath = "$profile:DayZAIPuppet/bots/bots_state.json";
+        if (!FileExist(bpath))
+            return false;
+        ODFollowBotBatch bb = new ODFollowBotBatch();
+        JsonFileLoader<ODFollowBotBatch>.JsonLoadFile(bpath, bb);
+        if (!bb || !bb.ids || !bb.posX || !bb.posY || !bb.posZ)
+            return false;
+        int n = bb.ids.Count();
+        if (bb.posX.Count() < n)
+            n = bb.posX.Count();
+        if (bb.posY.Count() < n)
+            n = bb.posY.Count();
+        if (bb.posZ.Count() < n)
+            n = bb.posZ.Count();
+        for (int i = 0; i < n; i++)
+        {
+            if (bb.ids.Get(i) == bid)
+            {
+                float bx = bb.posX.Get(i);
+                float by = bb.posY.Get(i);
+                float bz = bb.posZ.Get(i);
+                pos = Vector(bx, by, bz);
+                return true;
+            }
+        }
+        return false;
+    }
+
     void TickSpectator(float nowMs)
     {
         if (m_SpectatorPlainId == "")
@@ -1759,6 +1801,36 @@ class ODDroneManager
         PlayerBase sp = FindHumanByPlainId(m_SpectatorPlainId);
         if (!sp || !sp.GetIdentity())
             return;
+
+        if (m_FollowBotId != "" && m_ChaseCamEnabled)
+        {
+            if (m_FollowLastReadMs <= 0.0 || nowMs - m_FollowLastReadMs > 400.0)
+            {
+                vector bpNow = Vector(0, 0, 0);
+                if (GetBotWorldPos(m_FollowBotId, bpNow))
+                    m_FollowCachedPos = bpNow;
+                m_FollowLastReadMs = nowMs;
+            }
+            m_ChaseCamYaw = ODMath.Wrap360(m_ChaseCamYaw + 0.5);
+            ODStatusParam stf = new ODStatusParam();
+            stf.x = m_FollowCachedPos[0];
+            stf.y = m_FollowCachedPos[1] + 0.2;
+            stf.z = m_FollowCachedPos[2];
+            stf.yaw = m_ChaseCamYaw;
+            stf.droneId = m_FollowBotId;
+            stf.mode = "follow_bot";
+            stf.camMode = "day";
+            stf.tier = "recon";
+            stf.spectate = true;
+            stf.chaseCam = true;
+            stf.sitOnMount = false;
+            stf.camYawOff = m_CamYawOff;
+            stf.camDist = m_CamDist;
+            stf.camHeight = m_CamHeight;
+            stf.controlOk = true;
+            GetGame().RPCSingleParam(sp, OD_RPC_STATUS, stf, false, sp.GetIdentity());
+            return;
+        }
 
         if (m_ChaseCamEnabled && m_ChaseMountId != "")
         {
@@ -2349,8 +2421,20 @@ class ODDroneManager
             SetClearSky(m_ClearSkyHour);
             m_LastBridgeResult = "clear sky set";
         }
+        else if (cmd.action == "follow_bot")
+        {
+            m_FollowBotId = cmd.param;
+            m_SpectatorPlainId = cmd.owner;
+            if (cmd.yawRate != 0.0)
+                m_ChaseCamYaw = cmd.yawRate;
+            m_ChaseMountId = "";
+            m_ChaseCamEnabled = m_FollowBotId != "";
+            m_FollowLastReadMs = 0.0;
+            m_LastBridgeResult = "follow_bot target=" + m_FollowBotId + " enabled=" + m_ChaseCamEnabled.ToString();
+        }
         else if (cmd.action == "set_chase_cam")
         {
+            m_FollowBotId = "";
             m_SpectatorPlainId = cmd.owner;
             m_ChaseCamEnabled = cmd.param != "off";
             m_ChaseMountId = cmd.droneId;
