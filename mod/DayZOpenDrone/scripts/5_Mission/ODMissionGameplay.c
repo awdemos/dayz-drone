@@ -78,13 +78,13 @@ class ODLocalDroneVis
             Object ba = GetGame().CreateObject("OD_RotorPod", Vector(0, -500, 0), true, false, false);
             Object bb = GetGame().CreateObject("OD_RotorPod", Vector(0, -500, 0), true, false, false);
             Object pd = GetGame().CreateObject("OD_RotorPod", Vector(0, -500, 0), true, false, false);
-            Object spk = GetGame().CreateObject("OD_RotorBlade", Vector(0, -500, 0), true, false, false);
+            Object spk = GetGame().CreateObject("OD_RotorPod", Vector(0, -500, 0), true, false, false);
             if (ba)
                 ba.SetScale(1.0);
             if (bb)
                 bb.SetPosition(Vector(0, -500, 0));
             if (pd)
-                pd.SetScale(podScaleInit(tierIdx));
+                pd.SetPosition(Vector(0, -500, 0));
             if (spk)
                 spk.SetScale(1.0);
             bladesA.Insert(ba);
@@ -141,54 +141,48 @@ class ODLocalDroneVis
 
         int n = builtCount;
         float nf = n;
-        float bladeDia = 2.0 * rotorRing * ODMath.SinDeg(180.0 / nf) * 0.86;
-        float pScale = podScale * 0.42;
-        float spokeScaleY = (rotorRing * 1.08) / 0.85;
-        float bladeScaleY = bladeDia / 0.85;
-        float armY = curPos[1] + (bodyScale * 0.06);
+        float armY = curPos[1] + (bodyScale * 0.08);
         float midR = rotorRing * 0.5;
+        float bladeDia = 2.0 * rotorRing * ODMath.SinDeg(180.0 / nf) * 0.86;
 
         for (int i = 0; i < n; i++)
         {
             float ang = curYaw + ((i * 360.0) / nf);
             float dx = ODMath.SinDeg(ang);
             float dz = ODMath.CosDeg(ang);
-            Object pod = pods.Get(i);
-            if (pod)
-            {
-                pod.SetPosition(Vector(curPos[0] + dx * rotorRing, armY, curPos[2] + dz * rotorRing));
-                pod.SetAngles(Vector(ang, 0.0, 0.0));
-                pod.SetScale(pScale);
-            }
 
+            vector am[4];
+            vector ua = Vector(dx, 0.0, dz);
+            vector sida = Vector(dz, 0.0, -dx);
+            am[0] = ua * (rotorRing / 0.45);
+            am[1] = sida * 0.14;
+            am[2] = Vector(0.0, 0.35, 0.0);
+            am[3] = Vector(curPos[0] + (dx * midR), armY, curPos[2] + (dz * midR));
             Object spk = spokes.Get(i);
             if (spk)
-            {
-                vector sm[4];
-                vector side = Vector(-dz, 0.0, dx);
-                vector u = Vector(dx, 0.0, dz);
-                sm[0] = side * 1.5;
-                sm[1] = u * spokeScaleY;
-                sm[2] = Vector(0.0, 1.5, 0.0);
-                sm[3] = Vector(curPos[0] + dx * midR, armY, curPos[2] + dz * midR);
-                spk.SetTransform(sm);
-            }
+                spk.SetTransform(am);
 
             float ba = spinDeg + (i * (360.0 / nf)) + 25.0;
-            vector bma[4];
             float bax = ODMath.SinDeg(ba);
             float baz = ODMath.CosDeg(ba);
+            vector bma[4];
             vector uba = Vector(bax, 0.0, baz);
             vector sideA = Vector(baz, 0.0, -bax);
-            float podTopY = armY + (pScale * 0.36) + 0.08;
-            vector bpA = Vector(curPos[0] + dx * rotorRing, podTopY, curPos[2] + dz * rotorRing);
+            vector bpA = Vector(curPos[0] + (dx * rotorRing), armY + 0.2, curPos[2] + (dz * rotorRing));
             bma[0] = uba * (bladeDia / 0.45);
-            bma[1] = sideA * 0.55;
-            bma[2] = Vector(0.0, 0.45, 0.0);
+            bma[1] = sideA * 0.5;
+            bma[2] = Vector(0.0, 0.42, 0.0);
             bma[3] = bpA;
             Object blA = bladesA.Get(i);
             if (blA)
                 blA.SetTransform(bma);
+
+            Object pod = pods.Get(i);
+            if (pod)
+                pod.SetPosition(Vector(0.0, -500.0, 0.0));
+            Object blB = bladesB.Get(i);
+            if (blB)
+                blB.SetPosition(Vector(0.0, -500.0, 0.0));
         }
     }
 }
@@ -742,6 +736,24 @@ class ODClientController
 
         if (m_DChaseCam && m_DSpectate)
         {
+            pb.SetInvisible(true);
+            ODLocalDroneVis nmv = FindMotherLocalVis();
+            if (nmv != null)
+            {
+                vector mpc2 = nmv.curPos;
+                vector npcTarget = Vector(mpc2[0], mpc2[1] + 0.14, mpc2[2]);
+                array<Object> nobjs = new array<Object>();
+                GetGame().GetObjectsAtPosition(npcTarget, 30.0, nobjs, null);
+                for (int ni = 0; ni < nobjs.Count(); ni++)
+                {
+                    PlayerBase pnp = PlayerBase.Cast(nobjs.Get(ni));
+                    if (pnp && pnp != pb && pnp.GetType() == "SurvivorM_Mirek")
+                    {
+                        pnp.SetPosition(npcTarget);
+                        pnp.SetDirection(Vector(ODMath.SinDeg(nmv.curYaw), 0.0, ODMath.CosDeg(nmv.curYaw)));
+                    }
+                }
+            }
             if (!m_ChaseHudHidden)
             {
                 m_ChaseHudHidden = true;
@@ -757,6 +769,7 @@ class ODClientController
         }
         else if (m_ChaseHudHidden)
         {
+            pb.SetInvisible(false);
             m_ChaseHudHidden = false;
             Hud rhud = GetGame().GetMission().GetHud();
             if (rhud)
