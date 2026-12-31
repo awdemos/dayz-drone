@@ -102,9 +102,9 @@ class ODLocalDroneVis
     float TargetSpanForTier(int tierIdx)
     {
         if (tierIdx == 0)
-            return 2.2;
+            return 3.2;
         if (tierIdx == 1)
-            return 3.4;
+            return 4.2;
         if (tierIdx == 2)
             return 5.4;
         return 6.4;
@@ -255,7 +255,7 @@ class ODClientController
     protected float m_SmDist = 24.0;
     protected float m_SmHeight = 4.0;
     Object m_PilotObj = null;
-    protected ref ODRiderSitScript m_PilotSitCmd;
+    protected ref HumanCommandActionCallback m_PilotActCb;
     protected bool m_PilotDressed = false;
     protected float m_PilotLogMs = 0.0;
     protected float m_SeatFrac = 1.0;
@@ -371,7 +371,7 @@ class ODClientController
         float syaw = ODMath.Wrap360(mvis.curYaw);
         if (!m_PilotObj)
         {
-            m_PilotObj = GetGame().CreateObject("SurvivorM_Mirek", seatW, false, false, true);
+            m_PilotObj = GetGame().CreateObject("SurvivorM_Mirek", seatW, true, false, false);
             m_PilotDressed = false;
         }
         PlayerBase pPilot = PlayerBase.Cast(m_PilotObj);
@@ -393,30 +393,33 @@ class ODClientController
         float dyp = curP[1] - seatW[1];
         float dzp = curP[2] - seatW[2];
         float d2 = (dxp * dxp) + (dyp * dyp) + (dzp * dzp);
-        if (d2 > 0.04)
-            pPilot.SetPosition(seatW);
-        HumanCommandScript curPS = pPilot.GetCommand_Script();
-        if (!m_PilotSitCmd || curPS != m_PilotSitCmd)
+        HumanCommandActionCallback curAct = pPilot.GetCommand_Action();
+        if (m_PilotActCb == null || curAct != m_PilotActCb)
         {
-            if (!m_PilotSitCmd)
-                m_PilotSitCmd = new ODRiderSitScript(pPilot);
-            m_PilotSitCmd.seatPos = seatW;
-            m_PilotSitCmd.seatYaw = syaw;
-            HumanCommandScript startedP = pPilot.StartCommand_Script(m_PilotSitCmd);
-            if (startedP)
-                m_PilotSitCmd = ODRiderSitScript.Cast(startedP);
+            EmoteCB newCb = EmoteCB.Cast(pPilot.StartCommand_Action(DayZPlayerConstants.CMD_GESTUREFB_SITA, EmoteCB, DayZPlayerConstants.STANCEMASK_CROUCH));
+            if (newCb)
+            {
+                newCb.m_IsFullbody = true;
+                newCb.EnableCancelCondition(false);
+                m_PilotActCb = newCb;
+            }
         }
-        else
+        if (m_PilotActCb)
         {
-            m_PilotSitCmd.seatPos = seatW;
-            m_PilotSitCmd.seatYaw = syaw;
+            vector dirW = Vector(ODMath.SinDeg(syaw), 0.0, ODMath.CosDeg(syaw));
+            m_PilotActCb.SetAligning(seatW, dirW);
+        }
+        else if (d2 > 0.04)
+        {
+            pPilot.SetPosition(seatW);
         }
         float nowMs = GetGame().GetTime();
         if (nowMs - m_PilotLogMs > 3000.0)
         {
             m_PilotLogMs = nowMs;
             vector ppNow = pPilot.GetPosition();
-            Print("[ODPILOT] cmdId=" + pPilot.GetCurrentCommandID().ToString() + " pos=" + ppNow.ToString() + " seat=" + seatW.ToString() + " seatFrac=" + m_SeatFrac.ToString() + " rawY=[" + mvis.m_RawMinY.ToString() + "," + mvis.m_RawMaxY.ToString() + "] scale=" + mvis.VisScaleForTier().ToString());
+            bool hasAct = pPilot.GetCommand_Action() != null;
+            Print("[ODPILOT] act=" + hasAct.ToString() + " cmdId=" + pPilot.GetCurrentCommandID().ToString() + " pos=" + ppNow.ToString() + " seat=" + seatW.ToString() + " seatFrac=" + m_SeatFrac.ToString() + " scale=" + mvis.VisScaleForTier().ToString());
         }
     }
 
@@ -427,6 +430,9 @@ class ODClientController
             dd.Stop();
         PPEffects.SetDeathDarkening(0.0);
         GetGame().SetEVValue(0.0);
+        UIManager uimClear = GetGame().GetUIManager();
+        if (uimClear)
+            uimClear.ScreenFadeOut(0);
     }
 
     void ClearSeatedPilot()
@@ -436,7 +442,7 @@ class ODClientController
             GetGame().ObjectDelete(m_PilotObj);
             m_PilotObj = null;
         }
-        m_PilotSitCmd = null;
+        m_PilotActCb = null;
         m_PilotDressed = false;
     }
 
