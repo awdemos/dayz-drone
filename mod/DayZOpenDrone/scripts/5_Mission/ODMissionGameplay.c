@@ -107,7 +107,7 @@ class ODLocalDroneVis
             return 3.4;
         if (tierIdx == 2)
             return 5.4;
-        return 8.6;
+        return 6.4;
     }
 
     float DefaultScaleForTier(int tierIdx)
@@ -258,8 +258,8 @@ class ODClientController
     protected ref ODRiderSitScript m_PilotSitCmd;
     protected bool m_PilotDressed = false;
     protected float m_PilotLogMs = 0.0;
-    protected float m_SeatFrac = 0.62;
-    protected float m_SeatExtraY = 0.0;
+    protected float m_SeatFrac = 1.0;
+    protected float m_SeatExtraY = -0.05;
     protected string m_DBlockReason = "";
     protected string m_DMode = "";
     protected string m_DId = "";
@@ -371,7 +371,7 @@ class ODClientController
         float syaw = ODMath.Wrap360(mvis.curYaw);
         if (!m_PilotObj)
         {
-            m_PilotObj = GetGame().CreateObject("SurvivorM_Mirek", seatW, true, false, false);
+            m_PilotObj = GetGame().CreateObject("SurvivorM_Mirek", seatW, false, false, true);
             m_PilotDressed = false;
         }
         PlayerBase pPilot = PlayerBase.Cast(m_PilotObj);
@@ -380,6 +380,9 @@ class ODClientController
         if (!m_PilotDressed)
         {
             m_PilotDressed = true;
+            pPilot.SetAllowDamage(false);
+            pPilot.SetHealth("", "Health", 100.0);
+            pPilot.SetOrientation(Vector(syaw, 0.0, 0.0));
             EntityAI attLegs = pPilot.GetInventory().CreateAttachment("CargoPants_Black");
             EntityAI attTop = pPilot.GetInventory().CreateAttachment("Hoodie_Black");
             EntityAI attBoots = pPilot.GetInventory().CreateAttachment("CombatBoots_Black");
@@ -415,6 +418,15 @@ class ODClientController
             vector ppNow = pPilot.GetPosition();
             Print("[ODPILOT] cmdId=" + pPilot.GetCurrentCommandID().ToString() + " pos=" + ppNow.ToString() + " seat=" + seatW.ToString() + " seatFrac=" + m_SeatFrac.ToString() + " rawY=[" + mvis.m_RawMinY.ToString() + "," + mvis.m_RawMaxY.ToString() + "] scale=" + mvis.VisScaleForTier().ToString());
         }
+    }
+
+    void ClearDarkenPPE()
+    {
+        PPERequesterBase dd = PPERequesterBank.GetRequester(PPERequester_DeathDarkening);
+        if (dd && dd.IsRequesterRunning())
+            dd.Stop();
+        PPEffects.SetDeathDarkening(0.0);
+        GetGame().SetEVValue(0.0);
     }
 
     void ClearSeatedPilot()
@@ -800,6 +812,7 @@ class ODClientController
 
         if (m_DChaseCam && m_DSpectate)
         {
+            ClearDarkenPPE();
             pb.SetInvisible(true);
             ODLocalDroneVis nmv = FindMotherLocalVis();
             if (nmv != null)
