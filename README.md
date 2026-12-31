@@ -1,5 +1,7 @@
 # DayZ Open Drone
 
+[![Sponsor on GitHub](https://img.shields.io/badge/Sponsor-GitHub%20Sponsors-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/awdemos)
+
 An open-source (MIT) pilotable quadcopter drone mod for **DayZ** (tested against DayZ 1.30) with **native AI and server automation support** through a JSON file bridge and Python SDK.
 
 ## Why this mod exists
