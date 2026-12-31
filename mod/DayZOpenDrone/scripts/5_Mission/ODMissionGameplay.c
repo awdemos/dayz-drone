@@ -157,17 +157,17 @@ class ODLocalDroneVis
                 spk.SetTransform(sm);
             }
 
-            float ba = spinDeg + (i * 23.0);
+            float ba = spinDeg + (i * (360.0 / nf)) + 25.0;
             vector bma[4];
             float bax = ODMath.SinDeg(ba);
             float baz = ODMath.CosDeg(ba);
             vector uba = Vector(bax, 0.0, baz);
-            vector sideA = Vector(-baz, 0.0, bax);
+            vector sideA = Vector(baz, 0.0, -bax);
             float podTopY = armY + (podScale * 0.36) + 0.08;
             vector bpA = Vector(curPos[0] + dx * rotorRing, podTopY, curPos[2] + dz * rotorRing);
             bma[0] = uba * (bladeDia / 0.45);
-            bma[1] = Vector(0.0, 0.5, 0.0);
-            bma[2] = sideA * 0.55;
+            bma[1] = sideA * 0.55;
+            bma[2] = Vector(0.0, 0.45, 0.0);
             bma[3] = bpA;
             Object blA = bladesA.Get(i);
             if (blA)

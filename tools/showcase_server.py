@@ -214,7 +214,8 @@ class FrameGrabber:
                         [XDOTOOL, "getwindowgeometry", "--shell", wid], env=env, timeout=5
                     ).decode()
                     vals = dict(line.split("=", 1) for line in geo.splitlines() if "=" in line)
-                    w, h = int(vals["WIDTH"]), int(vals["HEIGHT"])
+                    w = min(int(vals["WIDTH"]), int(os.environ.get("DRONE_STREAM_MAX_W", "1600")))
+                    h = min(int(vals["HEIGHT"]), int(os.environ.get("DRONE_STREAM_MAX_H", "900")))
                     if w < 800 or h < 450:
                         continue
                     area = w * h
