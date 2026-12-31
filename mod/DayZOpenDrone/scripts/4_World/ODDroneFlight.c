@@ -71,6 +71,8 @@ class ODDroneFlight
 
     void SpawnRotorVisuals()
     {
+        if (GetGame().IsServer())
+            return;
         if (rotorBlades.Count() > 0)
             return;
         for (int i = 0; i < rotorCount; i++)

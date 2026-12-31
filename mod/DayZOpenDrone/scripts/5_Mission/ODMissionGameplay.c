@@ -1,3 +1,181 @@
+
+class ODLocalDroneVis
+{
+    string id = "";
+    Object body = null;
+    ref array<Object> bladesA = new array<Object>();
+    ref array<Object> bladesB = new array<Object>();
+    ref array<Object> pods = new array<Object>();
+    ref array<Object> spokes = new array<Object>();
+    vector curPos = vector.Zero;
+    float curYaw = 0.0;
+    bool inited = false;
+    int builtCount = 0;
+    int builtTier = -1;
+
+    void ClearParts(bool alsoBody)
+    {
+        for (int a = 0; a < bladesA.Count(); a++)
+        {
+            if (bladesA.Get(a))
+                GetGame().ObjectDelete(bladesA.Get(a));
+        }
+        for (int b = 0; b < bladesB.Count(); b++)
+        {
+            if (bladesB.Get(b))
+                GetGame().ObjectDelete(bladesB.Get(b));
+        }
+        for (int c = 0; c < pods.Count(); c++)
+        {
+            if (pods.Get(c))
+                GetGame().ObjectDelete(pods.Get(c));
+        }
+        for (int e = 0; e < spokes.Count(); e++)
+        {
+            if (spokes.Get(e))
+                GetGame().ObjectDelete(spokes.Get(e));
+        }
+        bladesA.Clear();
+        bladesB.Clear();
+        pods.Clear();
+        spokes.Clear();
+        builtCount = 0;
+        if (alsoBody && body)
+        {
+            GetGame().ObjectDelete(body);
+            body = null;
+        }
+        inited = false;
+    }
+
+    void Cleanup()
+    {
+        ClearParts(true);
+    }
+
+    void EnsureBuilt(int nRotors, int tierIdx)
+    {
+        if (builtCount == nRotors && builtTier == tierIdx && body)
+            return;
+        ClearParts(true);
+        string bcls = "OD_Drone";
+        if (tierIdx == 0)
+            bcls = "OD_DroneTiny";
+        else if (tierIdx == 2)
+            bcls = "OD_DroneHeavy";
+        else if (tierIdx == 3)
+            bcls = "OD_DroneBabaYaga";
+        body = GetGame().CreateObject(bcls, Vector(0, -500, 0), true, false, false);
+        for (int rc = 0; rc < nRotors; rc++)
+        {
+            Object ba = GetGame().CreateObject("OD_RotorPod", Vector(0, -500, 0), true, false, false);
+            Object bb = GetGame().CreateObject("OD_RotorPod", Vector(0, -500, 0), true, false, false);
+            Object pd = GetGame().CreateObject("OD_RotorPod", Vector(0, -500, 0), true, false, false);
+            Object spk = GetGame().CreateObject("OD_RotorBlade", Vector(0, -500, 0), true, false, false);
+            if (ba)
+                ba.SetScale(1.0);
+            if (bb)
+                bb.SetPosition(Vector(0, -500, 0));
+            if (pd)
+                pd.SetScale(podScaleInit(tierIdx));
+            if (spk)
+                spk.SetScale(1.0);
+            bladesA.Insert(ba);
+            bladesB.Insert(bb);
+            pods.Insert(pd);
+            spokes.Insert(spk);
+        }
+        builtCount = nRotors;
+        builtTier = tierIdx;
+    }
+
+    float podScaleInit(int t)
+    {
+        if (t == 0)
+            return 0.28;
+        if (t == 2)
+            return 0.7;
+        if (t == 3)
+            return 1.1;
+        return 0.45;
+    }
+
+    void Place(vector targetP, float targetYaw, float bodyScale, float rotorRing, float podScale, float spinDeg, float timeslice)
+    {
+        if (!body || builtCount < 1)
+            return;
+        float aLerp = ODMath.ClampFloat(timeslice * 18.0, 0.0, 1.0);
+        if (!inited)
+        {
+            curPos = targetP;
+            curYaw = targetYaw;
+            inited = true;
+        }
+        else
+        {
+            curPos = curPos + (targetP - curPos) * aLerp;
+            float yd = ODMath.Wrap360(targetYaw - curYaw);
+            if (yd > 180.0)
+                yd = yd - 360.0;
+            curYaw = ODMath.Wrap360(curYaw + (yd * aLerp));
+        }
+        body.SetPosition(curPos);
+        body.SetAngles(Vector(curYaw, 0.0, 0.0));
+        body.SetScale(bodyScale);
+
+        int n = builtCount;
+        float nf = n;
+        float bladeDia = 2.0 * rotorRing * ODMath.SinDeg(180.0 / nf) * 0.86;
+        float spokeScaleY = (rotorRing * 1.08) / 0.85;
+        float bladeScaleY = bladeDia / 0.85;
+        float armY = curPos[1] + (bodyScale * 0.06);
+        float midR = rotorRing * 0.5;
+
+        for (int i = 0; i < n; i++)
+        {
+            float ang = curYaw + ((i * 360.0) / nf);
+            float dx = ODMath.SinDeg(ang);
+            float dz = ODMath.CosDeg(ang);
+            Object pod = pods.Get(i);
+            if (pod)
+            {
+                pod.SetPosition(Vector(curPos[0] + dx * rotorRing, armY, curPos[2] + dz * rotorRing));
+                pod.SetAngles(Vector(ang, 0.0, 0.0));
+                pod.SetScale(podScale);
+            }
+
+            Object spk = spokes.Get(i);
+            if (spk)
+            {
+                vector sm[4];
+                vector side = Vector(-dz, 0.0, dx);
+                vector u = Vector(dx, 0.0, dz);
+                sm[0] = side * 1.5;
+                sm[1] = u * spokeScaleY;
+                sm[2] = Vector(0.0, 1.5, 0.0);
+                sm[3] = Vector(curPos[0] + dx * midR, armY, curPos[2] + dz * midR);
+                spk.SetTransform(sm);
+            }
+
+            float ba = spinDeg + (i * 23.0);
+            vector bma[4];
+            float bax = ODMath.SinDeg(ba);
+            float baz = ODMath.CosDeg(ba);
+            vector uba = Vector(bax, 0.0, baz);
+            vector sideA = Vector(-baz, 0.0, bax);
+            float podTopY = armY + (podScale * 0.36) + 0.08;
+            vector bpA = Vector(curPos[0] + dx * rotorRing, podTopY, curPos[2] + dz * rotorRing);
+            bma[0] = uba * (bladeDia / 0.45);
+            bma[1] = Vector(0.0, 0.5, 0.0);
+            bma[2] = sideA * 0.55;
+            bma[3] = bpA;
+            Object blA = bladesA.Get(i);
+            if (blA)
+                blA.SetTransform(bma);
+        }
+    }
+}
+
 class ODClientController
 {
     static ref ODClientController s_Instance = null;
@@ -14,6 +192,11 @@ class ODClientController
     protected string m_LocalTier = "recon";
     protected float m_LastInputMs = 0.0;
     protected float m_LastStatusMs = 0.0;
+    protected ref ODFleetSyncParam m_FleetPkt;
+    protected float m_FleetLastMs = 0.0;
+    protected ref array<ref ODLocalDroneVis> m_LocalViss = new array<ref ODLocalDroneVis>();
+    protected float m_BladeSpinDeg = 0.0;
+    protected bool m_ChaseHudHidden = false;
     protected float m_Dx = 0.0;
     protected float m_Dy = 0.0;
     protected float m_Dz = 0.0;
@@ -54,11 +237,12 @@ class ODClientController
 
     static void OnRpc(PlayerIdentity sender, Object target, int rpc_type, ParamsReadContext ctx)
     {
-        if (rpc_type != OD_RPC_STATUS)
-            return;
         if (GetGame().IsServer())
             return;
-        ODClientController.Get().ReceiveStatus(ctx);
+        if (rpc_type == OD_RPC_STATUS)
+            ODClientController.Get().ReceiveStatus(ctx);
+        else if (rpc_type == OD_RPC_FLEET_SYNC)
+            ODClientController.Get().ReceiveFleetSync(ctx);
     }
 
     void EnsureInit()
@@ -128,6 +312,65 @@ class ODClientController
         if (st.tier != "")
             m_LocalTier = st.tier;
         m_LastStatusMs = GetGame().GetTime();
+    }
+
+    void ReceiveFleetSync(ParamsReadContext ctx)
+    {
+        ODFleetSyncParam pkt = new ODFleetSyncParam();
+        if (!ctx.Read(pkt))
+            return;
+        m_FleetPkt = pkt;
+        m_FleetLastMs = GetGame().GetTime();
+    }
+
+    ODLocalDroneVis FindVis(string vid)
+    {
+        for (int i = 0; i < m_LocalViss.Count(); i++)
+        {
+            if (m_LocalViss.Get(i).id == vid)
+                return m_LocalViss.Get(i);
+        }
+        return null;
+    }
+
+    void TickLocalDroneVisuals(float timeslice)
+    {
+        m_BladeSpinDeg = ODMath.Wrap360(m_BladeSpinDeg + timeslice * 950.0);
+        float nowMs = GetGame().GetTime();
+        bool live = m_FleetPkt != null && (nowMs - m_FleetLastMs) < 2500.0;
+        if (!live)
+        {
+            for (int ci = 0; ci < m_LocalViss.Count(); ci++)
+                m_LocalViss.Get(ci).Cleanup();
+            m_LocalViss.Clear();
+            return;
+        }
+
+        for (int vi = m_LocalViss.Count() - 1; vi >= 0; vi--)
+        {
+            ODLocalDroneVis vv = m_LocalViss.Get(vi);
+            if (!m_FleetPkt.ids || m_FleetPkt.ids.Find(vv.id) < 0)
+            {
+                vv.Cleanup();
+                m_LocalViss.Remove(vi);
+            }
+        }
+
+        if (!m_FleetPkt.ids)
+            return;
+        for (int i = 0; i < m_FleetPkt.count && i < m_FleetPkt.ids.Count(); i++)
+        {
+            string vid = m_FleetPkt.ids.Get(i);
+            ODLocalDroneVis v = FindVis(vid);
+            if (!v)
+            {
+                v = new ODLocalDroneVis();
+                v.id = vid;
+                m_LocalViss.Insert(v);
+            }
+            v.EnsureBuilt(m_FleetPkt.rotorCounts.Get(i), m_FleetPkt.tiers.Get(i));
+            v.Place(Vector(m_FleetPkt.xs.Get(i), m_FleetPkt.ys.Get(i), m_FleetPkt.zs.Get(i)), m_FleetPkt.yaws.Get(i), m_FleetPkt.bodyScales.Get(i), m_FleetPkt.rotorRings.Get(i), m_FleetPkt.podScales.Get(i), m_BladeSpinDeg, timeslice);
+        }
     }
 
     void ApplyCameraPayload(string mode)
@@ -235,6 +478,7 @@ class ODClientController
     {
         if (GetGame().IsServer())
             return;
+        TickLocalDroneVisuals(timeslice);
         PlayerBase pb = PlayerBase.Cast(GetGame().GetPlayer());
         if (!pb || !pb.GetIdentity())
         {
@@ -307,59 +551,61 @@ class ODClientController
             m_SmoothCamInit = false;
         if (m_DSpectate)
         {
-            if (freshStatus && m_DId != "" && m_DMode != "")
+            if (m_DChaseCam)
             {
-                if (!m_FpvActive)
+                if (!m_FpvActive || !m_FpvCam)
                     SetFpv(true);
                 if (m_AppliedCamMode != "day")
                     ApplyCameraPayload("day");
                 if (m_FpvCam)
                 {
-                    if (m_DChaseCam)
+                    float aLerp = ODMath.ClampFloat(timeslice * 12.0, 0.0, 1.0);
+                    if (!m_SmoothCamInit)
                     {
-                        float aLerp = ODMath.ClampFloat(timeslice * 10.0, 0.0, 1.0);
-                        if (!m_SmoothCamInit)
-                        {
-                            m_SmX = m_Dx;
-                            m_SmY = m_Dy + 0.9;
-                            m_SmZ = m_Dz;
-                            m_SmYawOff = m_DYawOffT;
-                            m_SmDist = m_DDistT;
-                            m_SmHeight = m_DHeightT;
-                            m_SmoothCamInit = true;
-                        }
-                        else
-                        {
-                            m_SmX = m_SmX + ((m_Dx - m_SmX) * aLerp);
-                            m_SmY = m_SmY + (((m_Dy + 0.9) - m_SmY) * aLerp);
-                            m_SmZ = m_SmZ + ((m_Dz - m_SmZ) * aLerp);
-                            m_SmYawOff = m_SmYawOff + ((m_DYawOffT - m_SmYawOff) * aLerp);
-                            m_SmDist = m_SmDist + ((m_DDistT - m_SmDist) * aLerp);
-                            m_SmHeight = m_SmHeight + ((m_DHeightT - m_SmHeight) * aLerp);
-                        }
-                        vector targetP = Vector(m_SmX, m_SmY, m_SmZ);
-                        float viewYaw = m_DYaw + m_SmYawOff;
-                        vector cFwd = Vector(ODMath.SinDeg(viewYaw), 0.0, ODMath.CosDeg(viewYaw));
-                        vector camP = Vector(targetP[0] - (cFwd[0] * m_SmDist), targetP[1] + m_SmHeight, targetP[2] - (cFwd[2] * m_SmDist));
-                        vector lookDelta = Vector(targetP[0] - camP[0], targetP[1] - camP[1], targetP[2] - camP[2]);
-                        float horizLen = Math.Sqrt((lookDelta[0] * lookDelta[0]) + (lookDelta[2] * lookDelta[2]));
-                        float lookYaw = Math.Atan2(lookDelta[0], lookDelta[2]) * Math.RAD2DEG;
-                        float lookPitch = Math.Atan2(lookDelta[1], horizLen) * Math.RAD2DEG;
-                        m_FpvCam.SetPosition(camP);
-                        m_FpvCam.SetOrientation(Vector(lookYaw, lookPitch, 0.0));
-                        m_FpvCam.SetFOV(1.2);
+                        m_SmX = m_Dx;
+                        m_SmY = m_Dy + 0.9;
+                        m_SmZ = m_Dz;
+                        m_SmYawOff = m_DYawOffT;
+                        m_SmDist = m_DDistT;
+                        m_SmHeight = m_DHeightT;
+                        m_SmoothCamInit = true;
                     }
                     else
                     {
-                        m_FpvCam.SetPosition(FpvPosition());
-                        m_FpvCam.SetOrientation(Vector(m_DYaw, -12.0, 0.0));
-                        m_FpvCam.SetFOV(1.15);
+                        m_SmX = m_SmX + ((m_Dx - m_SmX) * aLerp);
+                        m_SmY = m_SmY + (((m_Dy + 0.9) - m_SmY) * aLerp);
+                        m_SmZ = m_SmZ + ((m_Dz - m_SmZ) * aLerp);
+                        m_SmYawOff = m_SmYawOff + ((m_DYawOffT - m_SmYawOff) * aLerp);
+                        m_SmDist = m_SmDist + ((m_DDistT - m_SmDist) * aLerp);
+                        m_SmHeight = m_SmHeight + ((m_DHeightT - m_SmHeight) * aLerp);
                     }
+                    vector targetP = Vector(m_SmX, m_SmY, m_SmZ);
+                    float viewYaw = m_DYaw + m_SmYawOff;
+                    vector cFwd = Vector(ODMath.SinDeg(viewYaw), 0.0, ODMath.CosDeg(viewYaw));
+                    vector camP = Vector(targetP[0] - (cFwd[0] * m_SmDist), targetP[1] + m_SmHeight, targetP[2] - (cFwd[2] * m_SmDist));
+                    vector lookDelta = Vector(targetP[0] - camP[0], targetP[1] - camP[1], targetP[2] - camP[2]);
+                    float horizLen = Math.Sqrt((lookDelta[0] * lookDelta[0]) + (lookDelta[2] * lookDelta[2]));
+                    float lookYaw = Math.Atan2(lookDelta[0], lookDelta[2]) * Math.RAD2DEG;
+                    float lookPitch = Math.Atan2(lookDelta[1], horizLen) * Math.RAD2DEG;
+                    m_FpvCam.SetPosition(camP);
+                    m_FpvCam.SetOrientation(Vector(lookYaw, lookPitch, 0.0));
+                    m_FpvCam.SetFOV(1.2);
+                    m_FpvCam.SetActive(true);
                 }
             }
-            else if (m_FpvActive)
+            else if (freshStatus && m_DId != "" && m_DMode != "")
             {
-                SetFpv(false);
+                if (!m_FpvActive || !m_FpvCam)
+                    SetFpv(true);
+                if (m_AppliedCamMode != "day")
+                    ApplyCameraPayload("day");
+                if (m_FpvCam)
+                {
+                    m_FpvCam.SetPosition(FpvPosition());
+                    m_FpvCam.SetOrientation(Vector(m_DYaw, -12.0, 0.0));
+                    m_FpvCam.SetFOV(1.15);
+                    m_FpvCam.SetActive(true);
+                }
             }
         }
         else if (m_FpvActive)
@@ -377,6 +623,34 @@ class ODClientController
                     m_FpvCam.SetPosition(FpvPosition());
                     m_FpvCam.SetOrientation(Vector(m_DYaw, -12.0, 0.0));
                 }
+            }
+        }
+
+        if (m_DChaseCam && m_DSpectate)
+        {
+            if (!m_ChaseHudHidden)
+            {
+                m_ChaseHudHidden = true;
+                Hud chud = GetGame().GetMission().GetHud();
+                if (chud)
+                {
+                    chud.ShowHudPlayer(false);
+                    chud.ShowQuickbarPlayer(false);
+                    chud.ShowHudUI(false);
+                    chud.ShowQuickbarUI(false);
+                }
+            }
+        }
+        else if (m_ChaseHudHidden)
+        {
+            m_ChaseHudHidden = false;
+            Hud rhud = GetGame().GetMission().GetHud();
+            if (rhud)
+            {
+                rhud.ShowHudPlayer(true);
+                rhud.ShowQuickbarPlayer(true);
+                rhud.ShowHudUI(true);
+                rhud.ShowQuickbarUI(true);
             }
         }
 

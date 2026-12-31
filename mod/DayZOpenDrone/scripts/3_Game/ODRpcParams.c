@@ -181,3 +181,125 @@ class ODStatusParam : Param
         return ctx.Read(camHeight);
     }
 }
+
+class ODFleetSyncParam : Param
+{
+    int count;
+    ref array<string> ids;
+    ref array<float> xs;
+    ref array<float> ys;
+    ref array<float> zs;
+    ref array<float> yaws;
+    ref array<float> bodyScales;
+    ref array<float> rotorRings;
+    ref array<float> podScales;
+    ref array<float> bladeScales;
+    ref array<int> rotorCounts;
+    ref array<int> tiers;
+
+    void ODFleetSyncParam()
+    {
+        ids = new array<string>();
+        xs = new array<float>();
+        ys = new array<float>();
+        zs = new array<float>();
+        yaws = new array<float>();
+        bodyScales = new array<float>();
+        rotorRings = new array<float>();
+        podScales = new array<float>();
+        bladeScales = new array<float>();
+        rotorCounts = new array<int>();
+        tiers = new array<int>();
+    }
+
+    override bool Serialize(Serializer ctx)
+    {
+        if (!ctx.Write(count))
+            return false;
+        for (int i = 0; i < count; i++)
+        {
+            if (!ctx.Write(ids.Get(i)))
+                return false;
+            if (!ctx.Write(xs.Get(i)))
+                return false;
+            if (!ctx.Write(ys.Get(i)))
+                return false;
+            if (!ctx.Write(zs.Get(i)))
+                return false;
+            if (!ctx.Write(yaws.Get(i)))
+                return false;
+            if (!ctx.Write(bodyScales.Get(i)))
+                return false;
+            if (!ctx.Write(rotorRings.Get(i)))
+                return false;
+            if (!ctx.Write(podScales.Get(i)))
+                return false;
+            if (!ctx.Write(bladeScales.Get(i)))
+                return false;
+            if (!ctx.Write(rotorCounts.Get(i)))
+                return false;
+            if (!ctx.Write(tiers.Get(i)))
+                return false;
+        }
+        return true;
+    }
+
+    override bool Deserializer(Serializer ctx)
+    {
+        int n = 0;
+        if (!ctx.Read(n))
+            return false;
+        count = n;
+        ids.Clear();
+        xs.Clear();
+        ys.Clear();
+        zs.Clear();
+        yaws.Clear();
+        bodyScales.Clear();
+        rotorRings.Clear();
+        podScales.Clear();
+        bladeScales.Clear();
+        rotorCounts.Clear();
+        tiers.Clear();
+        for (int j = 0; j < n; j++)
+        {
+            string fsid;
+            float fx, fy, fz, fyaw, fbs, frr, fps, fbl;
+            int irc, iti;
+            if (!ctx.Read(fsid))
+                return false;
+            if (!ctx.Read(fx))
+                return false;
+            if (!ctx.Read(fy))
+                return false;
+            if (!ctx.Read(fz))
+                return false;
+            if (!ctx.Read(fyaw))
+                return false;
+            if (!ctx.Read(fbs))
+                return false;
+            if (!ctx.Read(frr))
+                return false;
+            if (!ctx.Read(fps))
+                return false;
+            if (!ctx.Read(fbl))
+                return false;
+            if (!ctx.Read(irc))
+                return false;
+            if (!ctx.Read(iti))
+                return false;
+            ids.Insert(fsid);
+            xs.Insert(fx);
+            ys.Insert(fy);
+            zs.Insert(fz);
+            yaws.Insert(fyaw);
+            bodyScales.Insert(fbs);
+            rotorRings.Insert(frr);
+            podScales.Insert(fps);
+            bladeScales.Insert(fbl);
+            rotorCounts.Insert(irc);
+            tiers.Insert(iti);
+        }
+        return true;
+    }
+}

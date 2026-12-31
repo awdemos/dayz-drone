@@ -191,11 +191,11 @@ class ODDroneManager
 
         float sy = GetGame().SurfaceY(pos[0], pos[2]);
         vector sp = Vector(pos[0], sy + 0.8 + (scale * 0.5), pos[2]);
-        EntityAI ent = EntityAI.Cast(GetGame().CreateObject(className, sp, false, true));
+        EntityAI ent = EntityAI.Cast(GetGame().CreateObject(className, sp, true, true, true));
         if (!ent)
         {
             Print("[DayZOpenDrone] ERROR: CreateObject " + className + " failed; falling back to OD_Drone");
-            ent = EntityAI.Cast(GetGame().CreateObject("OD_Drone", sp, false, true));
+            ent = EntityAI.Cast(GetGame().CreateObject("OD_Drone", sp, true, true, true));
         }
         if (!ent)
         {
@@ -209,6 +209,8 @@ class ODDroneManager
         ODDroneFlight d = new ODDroneFlight();
         d.Init(droneId, pilotId, pilotName, sp);
         ApplySpecToDrone(d, tier);
+        ent.SetScale(d.bodyScale);
+        ent.SetPosition(sp);
         d.entity = ent;
         d.isHumanPilot = isHumanPilot;
         d.targetAltAgl = 8.0;
@@ -233,7 +235,7 @@ class ODDroneManager
         if (explicitY > 0.5)
             spY = explicitY;
         vector sp = Vector(pos[0], spY, pos[2]);
-        EntityAI ent = EntityAI.Cast(GetGame().CreateObject(className, sp, false, true));
+        EntityAI ent = EntityAI.Cast(GetGame().CreateObject(className, sp, true, true, true));
         if (!ent)
         {
             m_LastBridgeResult = "spawn_drone failed to create " + className;
@@ -246,6 +248,8 @@ class ODDroneManager
         ODDroneFlight d = new ODDroneFlight();
         d.Init(droneId, "", "unclaimed", sp);
         ApplySpecToDrone(d, tier);
+        ent.SetScale(d.bodyScale);
+        ent.SetPosition(sp);
         d.entity = ent;
         d.isHumanPilot = false;
         d.mode = "landed";
@@ -1176,6 +1180,43 @@ class ODDroneManager
         Print("[DayZOpenDrone] Cleared sky and set hour=" + hour.ToString());
     }
 
+    PlayerBase EnsureLivingProtected(PlayerBase srcPb, vector desiredPos)
+    {
+        if (srcPb && srcPb.GetIdentity() && srcPb.IsAlive())
+        {
+            srcPb.SetAllowDamage(false);
+            srcPb.SetHealth("", "Health", 100.0);
+            srcPb.SetHealth("", "Blood", 5000.0);
+            return srcPb;
+        }
+        PlayerIdentity idt = null;
+        string cname = "Survivor";
+        if (srcPb && srcPb.GetIdentity())
+        {
+            idt = srcPb.GetIdentity();
+            cname = idt.GetPlainName();
+        }
+        if (!idt)
+            return null;
+        vector spv = desiredPos;
+        if (spv[0] == 0.0 && spv[2] == 0.0)
+            spv = Vector(6563.0, 47.0, 2323.0);
+        Entity newEnt = GetGame().CreatePlayer(idt, cname, spv, 0.0, "NONE");
+        if (!newEnt)
+            return null;
+        PlayerBase npb = PlayerBase.Cast(newEnt);
+        if (!npb)
+            return null;
+        GetGame().SelectPlayer(idt, npb);
+        npb.SetAllowDamage(false);
+        npb.SetHealth("", "Health", 100.0);
+        npb.SetHealth("", "Blood", 5000.0);
+        if (srcPb && srcPb != npb)
+            GetGame().ObjectDelete(srcPb);
+        Print("[DayZOpenDrone] Revived and protected player " + cname + " at " + spv.ToString());
+        return npb;
+    }
+
     void TickFlight()
     {
         if (!m_Initialized)
@@ -1231,6 +1272,8 @@ class ODDroneManager
         StepDrops(dt);
         StepMounts(dt, nowMs);
         TickSpectator(nowMs);
+        if (ODMath.ModInt(m_TickCount, 2) == 0)
+            BroadcastFleetSync();
         if (m_ClearSkyEnabled && nowMs - m_LastWeatherKeepMs > 20000.0)
             SetClearSky(m_ClearSkyHour);
     }
@@ -1523,13 +1566,10 @@ class ODDroneManager
         vector hitD = Vector(0, 1, 0);
         int hitComp = 0;
         bool rayOk = DayZPhysics.RaycastRV(rayA, rayB, hitC, hitD, hitComp, null, null, rp, false, false, ObjIntersectView);
-        if (rayOk && hitC[1] > (p[1] - 0.25) && hitC[1] < (p[1] + 2.0))
-            footY = hitC[1] + 0.03;
+        if (rayOk && hitC[1] > (p[1] - 0.2) && hitC[1] < (p[1] + 1.5))
+            footY = hitC[1] + 0.02;
         rp.SetPosition(Vector(p[0], footY, p[2]));
         rp.SetDirection(Vector(ODMath.SinDeg(d.yaw), 0.0, ODMath.CosDeg(d.yaw)));
-        EmoteManager em = rp.GetEmoteManager();
-        if (em && !em.IsEmotePlaying())
-            em.PlayEmote(EmoteConstants.ID_EMOTE_SITA);
     }
 
     void BuildStatusForDrone(ODDroneFlight d, ODStatusParam st)
@@ -1585,6 +1625,46 @@ class ODDroneManager
                 return d;
         }
         return null;
+    }
+
+
+    void BroadcastFleetSync()
+    {
+        ODFleetSyncParam pkt = new ODFleetSyncParam();
+        for (int i = 0; i < m_Drones.Count(); i++)
+        {
+            ODDroneFlight d = m_Drones.Get(i);
+            if (!d || !d.entity)
+                continue;
+            vector p = d.entity.GetPosition();
+            pkt.ids.Insert(d.id);
+            pkt.xs.Insert(p[0]);
+            pkt.ys.Insert(p[1]);
+            pkt.zs.Insert(p[2]);
+            pkt.yaws.Insert(d.yaw);
+            pkt.bodyScales.Insert(d.bodyScale);
+            pkt.rotorRings.Insert(d.rotorRing);
+            pkt.podScales.Insert(d.podScale);
+            pkt.bladeScales.Insert(d.bladeScale);
+            pkt.rotorCounts.Insert(d.rotorCount);
+            int ti = 1;
+            if (d.tier == "tiny")
+                ti = 0;
+            else if (d.tier == "heavy")
+                ti = 2;
+            else if (d.tier == "babayaga")
+                ti = 3;
+            pkt.tiers.Insert(ti);
+        }
+        pkt.count = pkt.xs.Count();
+        array<Man> fplayers = new array<Man>();
+        GetGame().GetPlayers(fplayers);
+        for (int pi = 0; pi < fplayers.Count(); pi++)
+        {
+            PlayerBase fpb = PlayerBase.Cast(fplayers.Get(pi));
+            if (fpb && fpb.GetIdentity())
+                GetGame().RPCSingleParam(fpb, OD_RPC_FLEET_SYNC, pkt, true, fpb.GetIdentity());
+        }
     }
 
     void TickSpectator(float nowMs)
@@ -1933,6 +2013,8 @@ class ODDroneManager
         {
             ODDroneFlight rd = FindDroneById(cmd.droneId);
             PlayerBase rrp = FindHumanByPlainId(cmd.owner);
+            if (rd && rd.entity)
+                rrp = EnsureLivingProtected(rrp, rd.entity.GetPosition());
             if (rd && rd.entity && rrp)
             {
                 if (m_HoldEnabled && m_HoldPlainId == cmd.owner)
@@ -2100,6 +2182,33 @@ class ODDroneManager
             if (dm)
                 DismountMount(dm);
             m_LastBridgeResult = "dismounted";
+        }
+        else if (cmd.action == "protect_player")
+        {
+            PlayerBase ppb = FindHumanByPlainId(cmd.owner);
+            if (ppb)
+            {
+                bool allowDmg = cmd.param != "off";
+                ppb.SetAllowDamage(!allowDmg);
+                if (!allowDmg && ppb.IsAlive())
+                {
+                    ppb.SetHealth("", "Health", 100.0);
+                    ppb.SetHealth("", "Blood", 5000.0);
+                }
+                m_LastBridgeResult = "protect_player allowDamage=" + allowDmg.ToString();
+            }
+            else
+            {
+                m_LastBridgeResult = "protect_player failed: player not found";
+            }
+        }
+        else if (cmd.action == "revive_player")
+        {
+            PlayerBase rpb = EnsureLivingProtected(FindHumanByPlainId(cmd.owner), Vector(cmd.x, cmd.y, cmd.z));
+            if (rpb)
+                m_LastBridgeResult = "revive_player ok pos=" + rpb.GetPosition().ToString();
+            else
+                m_LastBridgeResult = "revive_player failed";
         }
         else if (cmd.action == "clear_sky")
         {
