@@ -49,6 +49,7 @@ class ODDroneFlight
     float hoverAbsY = 0.0;
     string riderPlainId = "";
     Object seatVeh = null;
+    Object pilotNpc = null;
     vector riderStartPos = Vector(0, 0, 0);
 
     string fleetAnchorPlainId = "";
