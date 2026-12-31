@@ -193,6 +193,39 @@ class ODLocalDroneVis
     }
 }
 
+class ODRiderSitScript : HumanCommandScript
+{
+    vector seatPos = vector.Zero;
+    float seatYaw = 0.0;
+
+    void ODRiderSitScript(Human pHuman)
+    {
+    }
+
+    override int GetCurrentStance()
+    {
+        return DayZPlayerConstants.STANCEIDX_CROUCH;
+    }
+
+    override int GetCurrentMovement()
+    {
+        return DayZPlayerConstants.MOVEMENT_IDLE;
+    }
+
+    override void PreAnimUpdate(float pDt)
+    {
+        PreAnim_CallCommand(DayZPlayerConstants.CMD_GESTUREFB_SITA, 0, 0.0);
+        SetHeading(seatYaw);
+    }
+
+    override bool PostPhysUpdate(float pDt)
+    {
+        PostPhys_SetPosition(seatPos);
+        PostPhys_LockRotation();
+        return true;
+    }
+}
+
 class ODClientController
 {
     static ref ODClientController s_Instance = null;
@@ -233,6 +266,7 @@ class ODClientController
     protected float m_LastSitTryMs = 0.0;
     protected bool m_LastSitPlayOk = false;
     protected bool m_ChaseUiClean = false;
+    protected ref ODRiderSitScript m_SitScriptCmd;
     protected float m_LastRiderLogMs = 0.0;
     protected bool m_SmoothCamInit = false;
     protected float m_DYawOffT = 0.0;
@@ -581,7 +615,7 @@ class ODClientController
         m_PrevN = nowN;
         m_PrevT = nowT;
 
-        if (m_SitOnMount && m_DSpectate)
+        if (m_SitOnMount && m_DSpectate && pb.IsAlive())
         {
             UIManager uim = GetGame().GetUIManager();
             if (uim && !m_ChaseUiClean)
@@ -590,20 +624,37 @@ class ODClientController
                 uim.ShowCursor(false);
                 uim.ScreenFadeOut(0.5);
             }
-            if (nowMs - m_LastRiderLogMs > 1000.0)
+            vector mpc = Vector(m_Dx, m_Dy, m_Dz);
+            float myaw = m_DYaw;
+            ODLocalDroneVis mv = FindMotherLocalVis();
+            if (mv != null)
+            {
+                mpc = mv.curPos;
+                myaw = mv.curYaw;
+            }
+            float sy0 = mpc[1] + 0.12;
+            vector seatW = Vector(mpc[0], sy0, mpc[2]);
+            HumanCommandScript curScript = pb.GetCommand_Script();
+            if (!m_SitScriptCmd || curScript != m_SitScriptCmd)
+            {
+                if (!m_SitScriptCmd)
+                    m_SitScriptCmd = new ODRiderSitScript(pb);
+                m_SitScriptCmd.seatPos = seatW;
+                m_SitScriptCmd.seatYaw = myaw;
+                HumanCommandScript startedS = pb.StartCommand_Script(m_SitScriptCmd);
+                if (startedS)
+                    m_SitScriptCmd = ODRiderSitScript.Cast(startedS);
+            }
+            else
+            {
+                m_SitScriptCmd.seatPos = seatW;
+                m_SitScriptCmd.seatYaw = myaw;
+            }
+            if (nowMs - m_LastRiderLogMs > 2000.0)
             {
                 m_LastRiderLogMs = nowMs;
-                array<Object> sobjs = new array<Object>();
-                GetGame().GetObjectsAtPosition(Vector(m_Dx, m_Dy, m_Dz), 10.0, sobjs, null);
-                for (int si = 0; si < sobjs.Count(); si++)
-                {
-                    Object so = sobjs.Get(si);
-                    Transport tcar = Transport.Cast(so);
-                    if (tcar)
-                        tcar.SetInvisible(true);
-                }
                 vector pbvp = pb.GetPosition();
-                Print("[ODVEH] inVeh=" + (pb.GetCommand_Vehicle() != null).ToString() + " pbPos=" + pbvp.ToString() + " mD=" + m_Dx.ToString() + "," + m_Dy.ToString() + "," + m_Dz.ToString());
+                Print("[ODSIT] scriptCmd=" + (pb.GetCommand_Script() != null).ToString() + " cmdId=" + pb.GetCurrentCommandID().ToString() + " pbY=" + pbvp[1].ToString() + " seatY=" + sy0.ToString() + " mpY=" + mpc[1].ToString());
             }
         }
 

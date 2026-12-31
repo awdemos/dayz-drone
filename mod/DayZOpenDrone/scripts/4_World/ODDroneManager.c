@@ -1573,30 +1573,16 @@ class ODDroneManager
         bool rayOk = DayZPhysics.RaycastRV(rayA, rayB, hitC, hitD, hitComp, null, null, rp, false, false, ObjIntersectView);
         if (rayOk && hitC[1] > (p[1] - 0.2) && hitC[1] < (p[1] + 1.5))
             lidY = hitC[1];
-        Transport sv = Transport.Cast(d.seatVeh);
-        if (sv)
-        {
-            sv.SetAllowDamage(false);
-            sv.SetInvisible(true);
-            sv.SetAngles(Vector(d.yaw, 0.0, 0.0));
-            vector smat[4];
-            sv.CrewTransformWS(0, smat);
-            vector spt = smat[3];
-            vector vcur = sv.GetPosition();
-            float wantY = lidY + 0.04;
-            float vx = vcur[0] + (p[0] - spt[0]);
-            float vy = vcur[1] + (wantY - spt[1]);
-            float vz = vcur[2] + (p[2] - spt[2]);
-            sv.SetPosition(Vector(vx, vy, vz));
-            sv.SetAngles(Vector(d.yaw, 0.0, 0.0));
-            if (!rp.GetCommand_Vehicle())
-            {
-                sv.CrewGetIn(rp, 0);
-                if (!rp.GetCommand_Vehicle())
-                    rp.StartCommand_Vehicle(sv, 0, sv.GetSeatAnimationType(0));
-            }
-            return;
-        }
+        float dirX = ODMath.SinDeg(d.yaw);
+        float dirZ = ODMath.CosDeg(d.yaw);
+        float footY = lidY + 0.02;
+        vector rtarget = Vector(p[0], footY, p[2]);
+        vector rcur = rp.GetPosition();
+        float rdx = rcur[0] - rtarget[0];
+        float rdz = rcur[2] - rtarget[2];
+        if (Math.AbsFloat(rcur[1] - rtarget[1]) > 0.3 || (rdx * rdx + rdz * rdz) > 0.09)
+            rp.SetPosition(rtarget);
+        rp.SetDirection(Vector(dirX, 0.0, dirZ));
     }
 
     void BuildStatusForDrone(ODDroneFlight d, ODStatusParam st)
@@ -2063,29 +2049,7 @@ class ODDroneManager
                 rd.targetAltAgl = hoverTarget - GetGame().SurfaceY(rd.entity.GetPosition()[0], rd.entity.GetPosition()[2]);
                 rd.mode = "hover";
                 rd.lastResult = "player riding drone (hover)";
-                Transport sv0 = Transport.Cast(rd.seatVeh);
-                if (!sv0)
-                {
-                    Object sobj = GetGame().CreateObject("CivilianSedan", rd.entity.GetPosition(), false, true, true);
-                    rd.seatVeh = sobj;
-                    sv0 = Transport.Cast(sobj);
-                }
-                bool inVehNow = false;
-                if (sv0)
-                {
-                    sv0.SetAllowDamage(false);
-                    sv0.SetInvisible(true);
-                    sv0.SetAngles(Vector(rd.yaw, 0.0, 0.0));
-                    sv0.SetPosition(Vector(rd.entity.GetPosition()[0], rd.entity.GetPosition()[1] + 0.05, rd.entity.GetPosition()[2]));
-                    sv0.CrewGetIn(rrp, 0);
-                    if (!rrp.GetCommand_Vehicle())
-                        rrp.StartCommand_Vehicle(sv0, 0, sv0.GetSeatAnimationType(0));
-                    inVehNow = rrp.GetCommand_Vehicle() != null;
-                }
-                int scSz = -1;
-                if (sv0)
-                    scSz = sv0.CrewSize();
-                m_LastBridgeResult = "rider " + cmd.owner + " mounted on " + rd.id + " vehCmd=" + inVehNow.ToString() + " seatCrewSize=" + scSz.ToString();
+                m_LastBridgeResult = "rider " + cmd.owner + " mounted on " + rd.id;
                 Print("[DayZOpenDrone] " + m_LastBridgeResult + " hoverY=" + hoverTarget.ToString());
             }
             else
