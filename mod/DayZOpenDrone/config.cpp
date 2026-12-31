@@ -72,6 +72,30 @@ class CfgVehicles
         descriptionShort = "Heavy bomber drone class carrying 8 heavy mortar rounds with long-range payload camera.";
     };
 
+    class OD_VisTiny : House
+    {
+        scope = 1;
+        model = "evg_drones\Data\SimpleDrone\simpleDrone.p3d";
+    };
+
+    class OD_VisRecon : House
+    {
+        scope = 1;
+        model = "evg_drones\Data\ReconnaissanceDrone\reconDrone.p3d";
+    };
+
+    class OD_VisHeavy : House
+    {
+        scope = 1;
+        model = "evg_drones\Data\CargoDrone\cargoDrone.p3d";
+    };
+
+    class OD_VisBabaYaga : House
+    {
+        scope = 1;
+        model = "evg_drones\Data\CargoDrone\cargoDrone.p3d";
+    };
+
     class OD_RotorPod : House
     {
         scope = 1;

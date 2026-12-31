@@ -5,3 +5,5 @@ __pycache__/
 *.pbo
 !tests/fixtures/*.pbo
 .env
+
+assets/

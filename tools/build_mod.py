@@ -29,6 +29,11 @@ def build(out_root: Path | None = None) -> Path:
     pbo_path = addons_dir / "DayZOpenDrone.pbo"
     pack_pbo(src, pbo_path, "DayZOpenDrone")
 
+    asset_pbo = ROOT / "assets" / "OD_EVGModels.pbo"
+    if asset_pbo.exists():
+        shutil.copy2(asset_pbo, addons_dir / asset_pbo.name)
+        print(f"Included asset PBO {asset_pbo.name} ({asset_pbo.stat().st_size} bytes)")
+
     mod_cpp = ROOT / "mod" / "mod.cpp"
     if mod_cpp.exists():
         shutil.copy2(mod_cpp, mod_dir / "mod.cpp")
