@@ -81,7 +81,7 @@ class CfgVehicles
     class OD_RotorBlade : House
     {
         scope = 1;
-        model = "dz\gear\consumables\single_plank.p3d";
+        model = "dz\gear\tools\Crowbar.p3d";
     };
 
     class OD_RideBody : House

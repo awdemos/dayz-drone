@@ -625,7 +625,13 @@ class ShowcaseRunner:
                 st_now = self.io.read_state()
                 drones_now = list_drones(st_now)
                 mom = next((d for d in drones_now if d["id"] == self.mother_id), None)
-                if mom is None or mom["mode"] in ("land", "landed"):
+                frost_p = get_frost_state_file().get("position") or [0, 0, 0]
+                away_from_mother = True
+                if mom is not None and frost_p:
+                    away_from_mother = (
+                        math.hypot(frost_p[0] - float(mom["x"]), frost_p[2] - float(mom["z"])) > 5.0
+                    )
+                if mom is None or mom["mode"] in ("land", "landed") or away_from_mother:
                     self.io.send(
                         "ride_drone",
                         wait_s=4.0,
@@ -733,7 +739,8 @@ def main() -> None:
     grabber = FrameGrabber()
     runner = ShowcaseRunner()
     threading.Thread(target=grabber.run, daemon=True).start()
-    threading.Thread(target=runner.run, daemon=True).start()
+    if os.environ.get("DRONE_SHOWCASE_RUNNER", "1") == "1":
+        threading.Thread(target=runner.run, daemon=True).start()
 
     Handler.grabber = grabber
     Handler.runner = runner

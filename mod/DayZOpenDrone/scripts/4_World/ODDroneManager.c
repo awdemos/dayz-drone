@@ -172,11 +172,12 @@ class ODDroneManager
         }
         else if (tier == "babayaga")
         {
+            d.bodyScale = 3.6;
             d.rotorCount = 8;
-            d.rotorRing = 2.9;
-            d.bladeScale = 1.45;
-            d.podScale = 1.0;
-            d.riderHeight = 0.85;
+            d.rotorRing = 3.7;
+            d.bladeScale = 1.35;
+            d.podScale = 1.1;
+            d.riderHeight = 0.42;
         }
     }
 
@@ -1515,8 +1516,20 @@ class ODDroneManager
             return;
         }
         vector p = d.entity.GetPosition();
-        rp.SetPosition(Vector(p[0], p[1] + d.riderHeight, p[2]));
+        float footY = p[1] + d.riderHeight;
+        vector rayA = Vector(p[0], p[1] + 3.0, p[2]);
+        vector rayB = Vector(p[0], p[1] - 0.4, p[2]);
+        vector hitC = Vector(0, 0, 0);
+        vector hitD = Vector(0, 1, 0);
+        int hitComp = 0;
+        bool rayOk = DayZPhysics.RaycastRV(rayA, rayB, hitC, hitD, hitComp);
+        if (rayOk)
+            footY = hitC[1] + 0.03;
+        rp.SetPosition(Vector(p[0], footY, p[2]));
         rp.SetDirection(Vector(ODMath.SinDeg(d.yaw), 0.0, ODMath.CosDeg(d.yaw)));
+        EmoteManager em = rp.GetEmoteManager();
+        if (em && !em.IsEmotePlaying())
+            em.PlayEmote(EmoteConstants.ID_EMOTE_SITA);
     }
 
     void BuildStatusForDrone(ODDroneFlight d, ODStatusParam st)

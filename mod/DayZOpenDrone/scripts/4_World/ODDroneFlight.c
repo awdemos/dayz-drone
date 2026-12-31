@@ -55,6 +55,7 @@ class ODDroneFlight
     float orbitSpeedDeg = 10.0;
 
     ref array<EntityAI> rotorBlades = new array<EntityAI>();
+    ref array<EntityAI> rotorBladesB = new array<EntityAI>();
     ref array<EntityAI> rotorPods = new array<EntityAI>();
     ref array<EntityAI> rotorSpokes = new array<EntityAI>();
 
@@ -75,6 +76,7 @@ class ODDroneFlight
         for (int i = 0; i < rotorCount; i++)
         {
             rotorBlades.Insert(EntityAI.Cast(GetGame().CreateObject("OD_RotorBlade", launchPos, false, true)));
+            rotorBladesB.Insert(EntityAI.Cast(GetGame().CreateObject("OD_RotorBlade", launchPos, false, true)));
             rotorPods.Insert(EntityAI.Cast(GetGame().CreateObject("OD_RotorPod", launchPos, false, true)));
             rotorSpokes.Insert(EntityAI.Cast(GetGame().CreateObject("OD_RotorBlade", launchPos, false, true)));
         }
@@ -108,7 +110,7 @@ class ODDroneFlight
                 {
                     float halfR = rotorRing * 0.52;
                     vector midP = Vector(p[0] + (dx * halfR), p[1] + bodyScaleY * 0.35, p[2] + (dz * halfR));
-                    sp.SetScale(rotorRing * 1.55);
+                    sp.SetScale(rotorRing * 1.2);
                     sp.SetPosition(midP);
                     sp.SetAngles(Vector(ang, 0.0, 0.0));
                 }
@@ -121,6 +123,18 @@ class ODDroneFlight
                 bl.SetScale(bladeScale);
                 bl.SetPosition(bp);
                 bl.SetAngles(Vector(ph, 0.0, 0.0));
+            }
+            if (i < rotorBladesB.Count())
+            {
+                EntityAI bl2 = rotorBladesB.Get(i);
+                if (bl2)
+                {
+                    vector bp2 = Vector(podP[0], podP[1] + (podScale * 0.42) + 0.05, podP[2]);
+                    float ph2 = ODMath.Wrap360(rotorPhase + (i * 19.0) + 90.0);
+                    bl2.SetScale(bladeScale);
+                    bl2.SetPosition(bp2);
+                    bl2.SetAngles(Vector(ph2, 0.0, 0.0));
+                }
             }
         }
     }
@@ -142,6 +156,12 @@ class ODDroneFlight
             if (rotorSpokes.Get(k))
                 GetGame().ObjectDelete(rotorSpokes.Get(k));
         }
+        for (int j2 = 0; j2 < rotorBladesB.Count(); j2++)
+        {
+            if (rotorBladesB.Get(j2))
+                GetGame().ObjectDelete(rotorBladesB.Get(j2));
+        }
+        rotorBladesB.Clear();
         rotorBlades.Clear();
         rotorPods.Clear();
         rotorSpokes.Clear();
