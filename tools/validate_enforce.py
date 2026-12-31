@@ -89,6 +89,10 @@ def validate_source(text: str, name: str = "<memory>") -> list[Issue]:
             )
 
         entity_types = {"EntityAI", "Object", "PlayerBase", "Camera", "Man", "Entity"}
+        m_priv = re.search(r"\bref\s+HumanCommandActionCallback\b", code)
+        if m_priv:
+            msg = "HumanCommandActionCallback has a private destructor; use EmoteCB"
+            issues.append(Issue(name, lineno, "BAD_STRONG_REF_CB", msg))
         m_badref = re.match(
             r"^    .*\bref\s+(EntityAI|Object|PlayerBase|Camera|Man|Entity)\b", code
         )

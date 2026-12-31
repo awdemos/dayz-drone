@@ -255,7 +255,6 @@ class ODClientController
     protected float m_SmDist = 24.0;
     protected float m_SmHeight = 4.0;
     Object m_PilotObj = null;
-    protected ref HumanCommandActionCallback m_PilotActCb;
     protected bool m_PilotDressed = false;
     protected float m_PilotLogMs = 0.0;
     protected float m_SeatFrac = 1.0;
@@ -393,21 +392,20 @@ class ODClientController
         float dyp = curP[1] - seatW[1];
         float dzp = curP[2] - seatW[2];
         float d2 = (dxp * dxp) + (dyp * dyp) + (dzp * dzp);
-        HumanCommandActionCallback curAct = pPilot.GetCommand_Action();
-        if (m_PilotActCb == null || curAct != m_PilotActCb)
+        if (pPilot.GetCommand_Action() == null)
         {
             EmoteCB newCb = EmoteCB.Cast(pPilot.StartCommand_Action(DayZPlayerConstants.CMD_GESTUREFB_SITA, EmoteCB, DayZPlayerConstants.STANCEMASK_CROUCH));
             if (newCb)
             {
                 newCb.m_IsFullbody = true;
                 newCb.EnableCancelCondition(false);
-                m_PilotActCb = newCb;
             }
         }
-        if (m_PilotActCb)
+        EmoteCB actCb = EmoteCB.Cast(pPilot.GetCommand_Action());
+        if (actCb)
         {
             vector dirW = Vector(ODMath.SinDeg(syaw), 0.0, ODMath.CosDeg(syaw));
-            m_PilotActCb.SetAligning(seatW, dirW);
+            actCb.SetAligning(seatW, dirW);
         }
         else if (d2 > 0.04)
         {
@@ -442,7 +440,6 @@ class ODClientController
             GetGame().ObjectDelete(m_PilotObj);
             m_PilotObj = null;
         }
-        m_PilotActCb = null;
         m_PilotDressed = false;
     }
 
